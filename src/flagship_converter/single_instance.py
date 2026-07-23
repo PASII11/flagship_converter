@@ -1,10 +1,19 @@
-"""Single-instance через локальный сокет: второй запуск пересылает пути первому."""
+"""Single-instance: выбор главного экземпляра через разделяемую память,
+пересылка путей второму запуску через локальный сокет.
+
+QLocalServer.listen() на Windows НЕ даёт межпроцессной эксклюзивности
+(два процесса успешно слушают одно имя), поэтому «первичность» определяется
+атомарным QSharedMemory.create(): у кого создание удалось — тот главный и
+поднимает сервер; остальные пересылают ему пути и выходят. На Windows сегмент
+разделяемой памяти освобождается ОС при выходе последнего процесса, поэтому
+«зависших» сегментов после краха не остаётся.
+"""
 from __future__ import annotations
 
 import getpass
 import json
 
-from PySide6.QtCore import QEventLoop, QObject, QTimer, Signal
+from PySide6.QtCore import QEventLoop, QObject, QSharedMemory, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 
@@ -17,41 +26,52 @@ def _default_name() -> str:
 
 
 class SingleInstanceGuard(QObject):
-    """Держит именованный сервер; клиент пересылает ему пути и выходит."""
+    """Выбор главного экземпляра (shared memory) + сервер приёма путей."""
 
     files_received = Signal(list)
-    _listening_names: set[str] = set()
 
     def __init__(self, name: str | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._name = name or _default_name()
+        self._shm = QSharedMemory(self._name, self)
         self._server: QLocalServer | None = None
         self._connections: list[QLocalSocket] = []
 
+    def try_become_primary(self) -> bool:
+        """True — этот процесс главный (другого экземпляра нет)."""
+        return self._shm.create(1)
+
     def try_forward(self, paths: list[str], timeout_ms: int = 1000) -> bool:
-        socket = QLocalSocket()
-        socket.connectToServer(self._name)
-        if not socket.waitForConnected(timeout_ms):
-            return False
-        payload = (json.dumps(paths) + "\n").encode("utf-8")
-        socket.write(payload)
-        socket.flush()
-        socket.waitForBytesWritten(timeout_ms)
-        # Насос события для обработки данных на сервере перед отключением
-        loop = QEventLoop()
-        QTimer.singleShot(50, loop.quit)
-        loop.exec()
-        socket.disconnectFromServer()
-        return True
+        """Отправить пути главному экземпляру. False — сервер не отвечает."""
+        deadline = max(1, timeout_ms)
+        attempts = 3
+        for _attempt in range(attempts):
+            socket = QLocalSocket()
+            socket.connectToServer(self._name)
+            if socket.waitForConnected(deadline // attempts):
+                payload = (json.dumps(paths) + "\n").encode("utf-8")
+                socket.write(payload)
+                socket.flush()
+                socket.waitForBytesWritten(deadline)
+                # Дать шанс дренировать пайп loopback-серверу в том же процессе
+                # (в проде у главного экземпляра свой живой event loop).
+                loop = QEventLoop()
+                QTimer.singleShot(100, loop.quit)
+                loop.exec()
+                socket.disconnectFromServer()
+                if socket.state() != QLocalSocket.LocalSocketState.UnconnectedState:
+                    socket.waitForDisconnected(deadline)
+                return True
+            socket.abort()
+        return False
 
     def start_server(self) -> bool:
-        if self._name in SingleInstanceGuard._listening_names:
-            return False
+        """Поднять сервер приёма путей. Вызывать только у главного экземпляра."""
+        # На случай пайпа, оставшегося после краха предыдущего процесса.
         QLocalServer.removeServer(self._name)
         server = QLocalServer(self)
         if not server.listen(self._name):
             return False
-        SingleInstanceGuard._listening_names.add(self._name)
         self._server = server
         server.newConnection.connect(self._on_connection)
         return True
@@ -64,6 +84,12 @@ class SingleInstanceGuard(QObject):
             return
         self._connections.append(conn)
         conn.readyRead.connect(lambda: self._read(conn))
+        conn.disconnected.connect(lambda: self._drop(conn))
+
+    def _drop(self, conn: QLocalSocket) -> None:
+        if conn in self._connections:
+            self._connections.remove(conn)
+        conn.deleteLater()
 
     def _read(self, conn: QLocalSocket) -> None:
         data = bytes(conn.readAll()).decode("utf-8", errors="replace").strip()

@@ -40,9 +40,9 @@ def test_forward_returns_false_without_server(app):
     assert guard.try_forward(["x.jpg"]) is False
 
 
-def test_start_server_twice_same_name(app):
+def test_only_first_instance_is_primary(app):
     name = _unique_name()
     first = SingleInstanceGuard(name=name)
-    assert first.start_server() is True
+    assert first.try_become_primary() is True
     second = SingleInstanceGuard(name=name)
-    assert second.start_server() is False
+    assert second.try_become_primary() is False
