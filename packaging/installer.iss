@@ -32,6 +32,13 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[CustomMessages]
+english.ConvertWithFlagship=Convert with Flagship
+russian.ConvertWithFlagship=Конвертировать в Flagship
+
+[Registry]
+#include "registry_extensions.iss"
+
 ; При обновлении поверх старой версии вычищаем прежний рантайм,
 ; чтобы не оставались устаревшие DLL.
 [InstallDelete]
