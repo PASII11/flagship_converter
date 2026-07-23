@@ -213,6 +213,15 @@ class MainWindow(QMainWindow):
         for index, btn in enumerate(self._nav_buttons):
             btn.setStyleSheet(theme.nav_button_qss(index == current, p))
 
+    def add_files_from_cli(self, paths: list[str]) -> None:
+        """Добавить файлы из командной строки, переключиться на вкладку конвертера, поднять окно."""
+        if paths:
+            self._converter.add_files(paths)
+            self._go(0)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():
             text = (

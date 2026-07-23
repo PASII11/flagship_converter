@@ -82,3 +82,41 @@ def test_update_button_opens_releases_page(window, monkeypatch):
     window._show_update_button("v9.9.9")
     window._update_btn.click()
     assert opened == [RELEASES_PAGE_URL]
+
+
+def test_add_files_from_cli_switches_tab(window, tmp_path):
+    """add_files_from_cli переключается на вкладку конвертера."""
+    file1 = tmp_path / "file.jpg"
+    file1.touch()
+
+    # Убедимся, что не на вкладке конвертера
+    window._go(2)
+    assert window._stack.currentIndex() == 2
+
+    window.add_files_from_cli([str(file1)])
+
+    # Должны быть на вкладке конвертера (0)
+    assert window._stack.currentIndex() == 0
+
+
+def test_add_files_from_cli_shows_window(window, tmp_path):
+    """add_files_from_cli показывает окно."""
+    file1 = tmp_path / "file.jpg"
+    file1.touch()
+
+    window.hide()
+    assert not window.isVisible()
+
+    window.add_files_from_cli([str(file1)])
+
+    assert window.isVisible()
+
+
+def test_add_files_from_cli_empty_list(window):
+    """add_files_from_cli с пустым списком всё равно поднимает окно."""
+    window.hide()
+    assert not window.isVisible()
+
+    window.add_files_from_cli([])
+
+    assert window.isVisible()
