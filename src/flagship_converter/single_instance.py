@@ -39,7 +39,11 @@ class SingleInstanceGuard(QObject):
 
     def try_become_primary(self) -> bool:
         """True — этот процесс главный (другого экземпляра нет)."""
-        return self._shm.create(1)
+        if self._shm.create(1):
+            return True
+        # Ошибка, отличная от «уже существует» (напр. прав доступа), не должна
+        # делать приложение незапускаемым — тогда считаем себя главным.
+        return self._shm.error() != QSharedMemory.SharedMemoryError.AlreadyExists
 
     def try_forward(self, paths: list[str], timeout_ms: int = 1000) -> bool:
         """Отправить пути главному экземпляру. False — сервер не отвечает."""
@@ -63,6 +67,10 @@ class SingleInstanceGuard(QObject):
                     socket.waitForDisconnected(deadline)
                 return True
             socket.abort()
+            if _attempt < attempts - 1:
+                loop = QEventLoop()
+                QTimer.singleShot(120, loop.quit)
+                loop.exec()
         return False
 
     def start_server(self) -> bool:

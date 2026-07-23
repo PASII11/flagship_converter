@@ -97,6 +97,7 @@ def test_add_files_from_cli_switches_tab(window, tmp_path):
 
     # Должны быть на вкладке конвертера (0)
     assert window._stack.currentIndex() == 0
+    assert window._converter._queue.count() == 1
 
 
 def test_add_files_from_cli_shows_window(window, tmp_path):

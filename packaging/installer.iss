@@ -34,7 +34,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [CustomMessages]
 english.ConvertWithFlagship=Convert with Flagship
-russian.ConvertWithFlagship=Конвертировать в Flagship
+russian.ConvertWithFlagship=Конвертировать в Flagship Converter
 
 [Registry]
 #include "registry_extensions.iss"

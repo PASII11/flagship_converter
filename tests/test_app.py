@@ -1,13 +1,5 @@
 """app.py: приём argv, связь с SingleInstanceGuard, запуск MainWindow."""
-import pytest
-from PySide6.QtWidgets import QApplication
-
 from flagship_converter.app import parse_cli_paths
-
-
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
 
 
 def test_parse_cli_paths_extracts_files(tmp_path):
@@ -33,5 +25,4 @@ def test_parse_cli_paths_handles_empty_argv():
     """parse_cli_paths обработает пустой argv."""
     paths = parse_cli_paths([])
     assert paths == []
-
 

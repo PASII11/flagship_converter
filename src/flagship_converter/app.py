@@ -13,8 +13,8 @@ from flagship_converter.version import __version__
 
 
 def parse_cli_paths(argv: list[str]) -> list[str]:
-    """Существующие пути из аргументов (файлы и папки)."""
-    return [arg for arg in argv[1:] if os.path.exists(arg)]
+    """Существующие пути из аргументов (файлы и папки), абсолютные."""
+    return [os.path.abspath(arg) for arg in argv[1:] if os.path.exists(arg)]
 
 
 def main() -> None:
@@ -32,8 +32,7 @@ def main() -> None:
 
     guard = SingleInstanceGuard()
     if not guard.try_become_primary():
-        if paths:
-            guard.try_forward(paths)
+        guard.try_forward(paths)
         return
 
     guard.start_server()
