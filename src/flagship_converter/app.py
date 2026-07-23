@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import multiprocessing
+import os
 import sys
-from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
@@ -13,20 +13,8 @@ from flagship_converter.version import __version__
 
 
 def parse_cli_paths(argv: list[str]) -> list[str]:
-    """Выделить из argv пути к файлам (пропустить имя приложения и флаги)."""
-    paths = []
-    for arg in argv[1:]:  # Пропустить argv[0] (имя приложения)
-        if arg.startswith("-"):
-            # Пропустить флаги
-            continue
-        try:
-            path = Path(arg)
-            if path.exists():
-                paths.append(str(path))
-        except (ValueError, OSError):
-            # Пропустить невалидные пути
-            continue
-    return paths
+    """Существующие пути из аргументов (файлы и папки)."""
+    return [arg for arg in argv[1:] if os.path.exists(arg)]
 
 
 def main() -> None:
