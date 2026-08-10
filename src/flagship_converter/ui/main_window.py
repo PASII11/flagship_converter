@@ -18,6 +18,7 @@ from flagship_converter.core.engine import ConversionEngine
 from flagship_converter.core.update_checker import RELEASES_PAGE_URL, UpdateChecker
 from flagship_converter.i18n import set_language, t
 from flagship_converter.ui import theme
+from flagship_converter.ui.encoder_registry import EncoderRegistry
 from flagship_converter.ui.pages.converter_page import ConverterPage
 from flagship_converter.ui.pages.presets_page import PresetsPage
 from flagship_converter.ui.pages.settings_page import SettingsPage
@@ -40,6 +41,7 @@ class MainWindow(QMainWindow):
         settings: AppSettings | None = None,
         store: PresetStore | None = None,
         engine: ConversionEngine | None = None,
+        encoders: EncoderRegistry | None = None,
         check_updates: bool = True,
     ) -> None:
         super().__init__()
@@ -50,6 +52,7 @@ class MainWindow(QMainWindow):
         self._settings = settings or AppSettings()
         self._store = store or PresetStore()
         self._engine = engine or ConversionEngine(max_workers=self._settings.max_workers or None)
+        self._encoders = encoders or EncoderRegistry()
         set_language(self._settings.language)
         theme.set_theme_mode(self._settings.theme_mode)
 
@@ -58,6 +61,7 @@ class MainWindow(QMainWindow):
         self._settings.changed.connect(self._on_settings_changed)
         self._connect_system_theme_listener()
         self._apply_theme()
+        self._encoders.start()
 
         self._update_checker: UpdateChecker | None = None
         if check_updates:
@@ -116,9 +120,11 @@ class MainWindow(QMainWindow):
         bar.addWidget(self._theme_btn)
         col.addWidget(top)
 
-        self._converter = ConverterPage(self._engine, self._settings, self._store)
-        self._presets_page = PresetsPage(self._store)
-        self._settings_page = SettingsPage(self._settings)
+        self._converter = ConverterPage(
+            self._engine, self._settings, self._store, self._encoders
+        )
+        self._presets_page = PresetsPage(self._store, self._encoders)
+        self._settings_page = SettingsPage(self._settings, self._encoders)
         self._presets_page.apply_requested.connect(self._apply_preset_and_go)
 
         self._stack = QStackedWidget()

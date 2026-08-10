@@ -13,19 +13,29 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from flagship_converter.core.encoders import combo_key
 from flagship_converter.i18n import t
 from flagship_converter.ui import theme
+from flagship_converter.ui.encoder_registry import EncoderRegistry
 from flagship_converter.ui.settings import AppSettings
-from flagship_converter.ui.video_codecs import VIDEO_CODEC_IDS, VIDEO_CODEC_LABELS
+from flagship_converter.ui.video_codecs import (
+    DEFAULT_VIDEO_CODEC,
+    VIDEO_ACCEL_IDS,
+    VIDEO_ACCEL_LABELS,
+    VIDEO_CODEC_IDS,
+    VIDEO_CODEC_LABELS,
+)
 
 
 class SettingsPage(QWidget):
-    def __init__(self, settings: AppSettings) -> None:
+    def __init__(self, settings: AppSettings, encoders: EncoderRegistry) -> None:
         super().__init__()
         self._settings = settings
+        self._encoders = encoders
         self._build_ui()
         self._load_from_settings()
         settings.changed.connect(self._load_from_settings)
+        encoders.updated.connect(self._on_encoders_updated)
         self.apply_theme()
 
     def _row(self, label_text: str, widget: QWidget) -> tuple[QWidget, QLabel]:
@@ -126,19 +136,46 @@ class SettingsPage(QWidget):
         self._codec_box = QComboBox()
         for codec_id in VIDEO_CODEC_IDS:
             self._codec_box.addItem(t(VIDEO_CODEC_LABELS[codec_id]), codec_id)
-        self._codec_box.currentIndexChanged.connect(
-            lambda _i: setattr(
-                self._settings, "default_video_codec",
-                str(self._codec_box.currentData()),
-            )
-        )
+        self._codec_box.currentIndexChanged.connect(self._on_codec_changed)
         row, self._codec_label = self._row(
             t("Кодек видео по умолчанию"), self._codec_box
         )
         panel_col.addWidget(row)
 
+        self._accel_box = QComboBox()
+        self._accel_box.currentIndexChanged.connect(self._on_accel_changed)
+        row, self._accel_label = self._row(
+            t("Ускорение по умолчанию"), self._accel_box
+        )
+        panel_col.addWidget(row)
+
         col.addWidget(self._panel)
         col.addStretch()
+
+    def _on_codec_changed(self, _index: int) -> None:
+        self._settings.default_video_codec = str(self._codec_box.currentData())
+        self._rebuild_accel_box()
+
+    def _on_accel_changed(self, _index: int) -> None:
+        self._settings.default_video_accel = str(self._accel_box.currentData())
+
+    def _on_encoders_updated(self) -> None:
+        self._rebuild_accel_box()
+
+    def _rebuild_accel_box(self) -> None:
+        """Оставить только ускорения, работающие для выбранного кодека по умолчанию."""
+        codec = str(self._codec_box.currentData() or DEFAULT_VIDEO_CODEC)
+        working = self._encoders.working()
+        previous = self._accel_box.currentData() or self._settings.default_video_accel
+        self._accel_box.blockSignals(True)
+        self._accel_box.clear()
+        for accel_id in VIDEO_ACCEL_IDS:
+            if combo_key(codec, accel_id) in working:
+                self._accel_box.addItem(t(VIDEO_ACCEL_LABELS[accel_id]), accel_id)
+        if self._accel_box.count() == 0:
+            self._accel_box.addItem(t(VIDEO_ACCEL_LABELS["cpu"]), "cpu")
+        self._accel_box.setCurrentIndex(max(0, self._accel_box.findData(previous)))
+        self._accel_box.blockSignals(False)
 
     def _load_from_settings(self) -> None:
         s = self._settings
@@ -164,6 +201,7 @@ class SettingsPage(QWidget):
             max(0, self._codec_box.findData(s.default_video_codec))
         )
         self._codec_box.blockSignals(False)
+        self._rebuild_accel_box()
         if s.fixed_output_dir:
             self._folder_btn.setText(s.fixed_output_dir)
 
@@ -199,6 +237,8 @@ class SettingsPage(QWidget):
         self._codec_label.setText(t("Кодек видео по умолчанию"))
         for i, codec_id in enumerate(VIDEO_CODEC_IDS):
             self._codec_box.setItemText(i, t(VIDEO_CODEC_LABELS[codec_id]))
+        self._accel_label.setText(t("Ускорение по умолчанию"))
+        self._rebuild_accel_box()
 
     def apply_theme(self, p: theme.Palette | None = None) -> None:
         p = p or theme.palette()
@@ -208,7 +248,7 @@ class SettingsPage(QWidget):
             label.setStyleSheet(theme.text_style(p.text_secondary, 13, 400))
         for box in (
             self._language_box, self._output_mode_box, self._conflict_box,
-            self._theme_box, self._codec_box,
+            self._theme_box, self._codec_box, self._accel_box,
         ):
             box.setStyleSheet(theme.input_qss(p))
         self._workers_box.setStyleSheet(theme.input_qss(p))

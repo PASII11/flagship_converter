@@ -16,7 +16,7 @@ def app():
 
 
 @pytest.fixture()
-def window(app, tmp_path):
+def window(app, tmp_path, encoders):
     QCoreApplication.setOrganizationName("FlagshipTest")
     qs = QSettings("FlagshipTest", "MainWindowTests")
     qs.clear()
@@ -24,6 +24,7 @@ def window(app, tmp_path):
         settings=AppSettings(qs),
         store=PresetStore(tmp_path / "p.json"),
         engine=ConversionEngine(),
+        encoders=encoders,
         check_updates=False,
     )
 
@@ -111,6 +112,11 @@ def test_add_files_from_cli_shows_window(window, tmp_path):
     window.add_files_from_cli([str(file1)])
 
     assert window.isVisible()
+
+
+def test_encoder_registry_wired_to_converter_queue(window, encoders):
+    assert window._encoders is encoders
+    assert window._converter._queue.working_encoders == encoders.working()
 
 
 def test_add_files_from_cli_empty_list(window):

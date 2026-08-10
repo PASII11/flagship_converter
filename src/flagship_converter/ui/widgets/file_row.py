@@ -20,11 +20,18 @@ from PySide6.QtWidgets import (
 )
 
 from flagship_converter.core.converters.video import AUDIO_TARGETS as VIDEO_AUDIO_TARGETS
+from flagship_converter.core.encoders import CODECS, combo_key, resolve_accel
 from flagship_converter.core.models import JobStatus
 from flagship_converter.i18n import t
 from flagship_converter.ui import theme
 from flagship_converter.ui.presets import Preset
-from flagship_converter.ui.video_codecs import VIDEO_CODEC_IDS, VIDEO_CODEC_LABELS
+from flagship_converter.ui.video_codecs import (
+    DEFAULT_VIDEO_CODEC,
+    VIDEO_ACCEL_IDS,
+    VIDEO_ACCEL_LABELS,
+    VIDEO_CODEC_IDS,
+    VIDEO_CODEC_LABELS,
+)
 
 IMAGE_EXTS = {
     ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif", ".gif",
@@ -86,6 +93,8 @@ class FileRow(QFrame):
         file_path: Path,
         card_id: str | None = None,
         default_video_codec: str | None = None,
+        default_video_accel: str | None = None,
+        working_encoders: set[str] | None = None,
         rel_subdir: Path | None = None,
     ) -> None:
         super().__init__()
@@ -100,12 +109,22 @@ class FileRow(QFrame):
         self._expanded = False
         self._applying = False
         self._presets: list[Preset] = []
+        self._working = working_encoders or {combo_key(c, "cpu") for c in CODECS}
         self._build_ui()
         if default_video_codec:
             self._applying = True
             try:
                 self._codec.setCurrentIndex(
                     max(0, self._codec.findData(default_video_codec))
+                )
+            finally:
+                self._applying = False
+        self._rebuild_accel_items()
+        if default_video_accel:
+            self._applying = True
+            try:
+                self._accel.setCurrentIndex(
+                    max(0, self._accel.findData(default_video_accel))
                 )
             finally:
                 self._applying = False
@@ -223,6 +242,10 @@ class FileRow(QFrame):
         for codec_id in VIDEO_CODEC_IDS:
             self._codec.addItem(t(VIDEO_CODEC_LABELS[codec_id]), codec_id)
         self._codec.currentTextChanged.connect(self._mark_override)
+        self._accel_label = QLabel(t("Ускорение"))
+        self._accel = QComboBox()
+        self._accel.currentTextChanged.connect(self._mark_override)
+        self._codec.currentIndexChanged.connect(self._rebuild_accel_items)
         self._gif_fps_label = QLabel(t("Частота кадров"))
         self._gif_fps = QComboBox()
         self._gif_fps.addItems(["10", "15", "20", "24"])
@@ -253,6 +276,7 @@ class FileRow(QFrame):
             self._abitrate_label, self._abitrate,
             self._vbitrate_label, self._vbitrate,
             self._codec_label, self._codec,
+            self._accel_label, self._accel,
             self._gif_fps_label, self._gif_fps,
             self._gif_width_label, self._gif_width,
             self._size_label, self._size_box, self._size_spin,
@@ -321,6 +345,8 @@ class FileRow(QFrame):
         show_codec = video_to_video and fmt != "webm"
         self._codec_label.setVisible(show_codec)
         self._codec.setVisible(show_codec)
+        self._accel_label.setVisible(show_codec)
+        self._accel.setVisible(show_codec)
         self._gif_fps_label.setVisible(video_to_gif)
         self._gif_fps.setVisible(video_to_gif)
         self._gif_width_label.setVisible(video_to_gif)
@@ -343,6 +369,28 @@ class FileRow(QFrame):
         self._mark_override()
         self._sync_param_visibility(self._format_box.currentText())
 
+    def _rebuild_accel_items(self) -> None:
+        """Оставить только ускорения, работающие для выбранного кодека."""
+        codec = str(self._codec.currentData() or DEFAULT_VIDEO_CODEC)
+        previous = self._accel.currentData()
+        was_applying = self._applying
+        self._applying = True
+        try:
+            self._accel.clear()
+            for accel in VIDEO_ACCEL_IDS:
+                if combo_key(codec, accel) in self._working:
+                    self._accel.addItem(t(VIDEO_ACCEL_LABELS[accel]), accel)
+            if self._accel.count() == 0:
+                self._accel.addItem(t(VIDEO_ACCEL_LABELS["cpu"]), "cpu")
+            self._accel.setCurrentIndex(max(0, self._accel.findData(previous)))
+        finally:
+            self._applying = was_applying
+
+    def set_working_encoders(self, working: set[str]) -> None:
+        """Обновить набор рабочих кодек/ускорение после пробы или её завершения."""
+        self._working = set(working)
+        self._rebuild_accel_items()
+
     def set_target_format(self, ext: str) -> None:
         if ext not in OUTPUT_FORMATS.get(self.category, []):
             return
@@ -363,6 +411,9 @@ class FileRow(QFrame):
             self._abitrate.setCurrentText(preset.audio_bitrate)
             self._vbitrate.setCurrentText(preset.video_bitrate)
             self._codec.setCurrentIndex(max(0, self._codec.findData(preset.video_codec)))
+            self._rebuild_accel_items()
+            accel = resolve_accel(preset.video_accel, preset.video_codec, self._working)
+            self._accel.setCurrentIndex(max(0, self._accel.findData(accel)))
         finally:
             self._applying = False
 
@@ -425,6 +476,11 @@ class FileRow(QFrame):
             "audio_bitrate": self._abitrate.currentText(),
             "video_bitrate": self._vbitrate.currentText(),
             "video_codec": self._codec.currentData(),
+            "video_accel": resolve_accel(
+                str(self._accel.currentData() or "cpu"),
+                str(self._codec.currentData() or DEFAULT_VIDEO_CODEC),
+                self._working,
+            ),
             "gif_fps": int(self._gif_fps.currentText()),
             "gif_width": int(self._gif_width.currentData()),
             "target_size_mb": self.target_size_mb,
@@ -474,7 +530,7 @@ class FileRow(QFrame):
         enabled = (not locked) and self.is_convertible()
         for w in (
             self._format_box, self._quality, self._abitrate,
-            self._vbitrate, self._codec, self._reset_btn,
+            self._vbitrate, self._codec, self._accel, self._reset_btn,
             self._preset_box, self._gif_fps, self._gif_width,
             self._size_box, self._size_spin,
         ):
@@ -500,6 +556,7 @@ class FileRow(QFrame):
             self._abitrate_label.setText(t("Битрейт аудио"))
             self._vbitrate_label.setText(t("Битрейт видео"))
             self._codec_label.setText(t("Кодек"))
+            self._accel_label.setText(t("Ускорение"))
             self._gif_fps_label.setText(t("Частота кадров"))
             self._gif_width_label.setText(t("Ширина"))
             self._gif_width.setItemText(3, t("Оригинал"))
@@ -513,6 +570,7 @@ class FileRow(QFrame):
             self._size_spin.setSuffix(t(" МБ"))
             for i, codec_id in enumerate(VIDEO_CODEC_IDS):
                 self._codec.setItemText(i, t(VIDEO_CODEC_LABELS[codec_id]))
+            self._rebuild_accel_items()
             self._reset_btn.setText(t("Сбросить к пресету"))
             self._copy_btn.setText(t("Копировать текст ошибки"))
             self._open_btn.setText(t("Открыть"))
@@ -545,13 +603,13 @@ class FileRow(QFrame):
         self._preset_box.setStyleSheet(theme.input_qss(p))
         self._preset_label.setStyleSheet(theme.text_style(p.text_secondary, 12, 400))
         for w in (
-            self._quality, self._abitrate, self._vbitrate, self._codec,
+            self._quality, self._abitrate, self._vbitrate, self._codec, self._accel,
             self._gif_fps, self._gif_width, self._size_box, self._size_spin,
         ):
             w.setStyleSheet(theme.input_qss(p))
         for lbl in (
             self._quality_label, self._abitrate_label,
-            self._vbitrate_label, self._codec_label,
+            self._vbitrate_label, self._codec_label, self._accel_label,
             self._gif_fps_label, self._gif_width_label,
             self._size_label,
         ):

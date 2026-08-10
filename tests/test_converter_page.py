@@ -17,7 +17,7 @@ def app():
 
 
 @pytest.fixture()
-def page(app, tmp_path):
+def page(app, tmp_path, encoders):
     QCoreApplication.setOrganizationName("FlagshipTest")
     qs = QSettings("FlagshipTest", "ConverterPageTests")
     qs.clear()
@@ -25,6 +25,7 @@ def page(app, tmp_path):
         ConversionEngine(),
         AppSettings(qs),
         PresetStore(tmp_path / "presets.json"),
+        encoders,
     )
 
 
@@ -79,7 +80,7 @@ def test_folder_chip_follows_settings(page):
     assert page._command_bar._folder_btn.text() == "C:/out"
 
 
-def test_construct_time_translation(app, tmp_path):
+def test_construct_time_translation(app, tmp_path, encoders):
     from flagship_converter import i18n
 
     QCoreApplication.setOrganizationName("FlagshipTest")
@@ -88,6 +89,7 @@ def test_construct_time_translation(app, tmp_path):
     i18n.set_language("en")
     page = ConverterPage(
         ConversionEngine(), AppSettings(qs), PresetStore(tmp_path / "presets.json"),
+        encoders,
     )
     assert page._footer_label.text() == "Add files or folders, or drag them into the window"
 
@@ -153,6 +155,23 @@ def test_large_drop_requires_confirmation(page, tmp_path, monkeypatch):
     )
     page.add_files([str(root)])
     assert page._queue.count() == 0
+
+
+def test_working_encoders_threaded_to_queue(page):
+    assert page._queue.working_encoders == {
+        "h264:cpu", "h264:amd", "h265:cpu", "h265:amd", "av1:cpu",
+    }
+
+
+def test_registry_updated_refreshes_queue(page, tmp_path, encoders):
+    f = tmp_path / "v.mkv"
+    f.write_bytes(b"x")
+    page.add_files([str(f)])
+    row = page._queue.rows()[0]
+    assert [row._accel.itemData(i) for i in range(row._accel.count())] == ["cpu", "amd"]
+    encoders._working = {"h264:cpu"}
+    encoders.updated.emit()
+    assert [row._accel.itemData(i) for i in range(row._accel.count())] == ["cpu"]
 
 
 def test_footer_warning_cleared_after_successful_add(page, tmp_path):

@@ -45,3 +45,11 @@ def test_target_size_keys_translated():
     for key in ("Размер", "Не ограничен", "{n} МБ", "Свой…", " МБ"):
         assert key in _TRANSLATIONS
         assert _TRANSLATIONS[key]
+
+
+def test_accel_keys_translated():
+    from flagship_converter.i18n import _TRANSLATIONS
+
+    for key in ("Ускорение", "Процессор", "Ускорение по умолчанию"):
+        assert key in _TRANSLATIONS and _TRANSLATIONS[key]
+    assert "Авто (CPU x264)" not in _TRANSLATIONS

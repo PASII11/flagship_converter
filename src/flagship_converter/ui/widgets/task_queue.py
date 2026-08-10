@@ -31,6 +31,7 @@ class TaskQueue(QWidget):
         super().__init__(parent)
         self._rows: dict[str, FileRow] = {}
         self.default_video_codec: str | None = None
+        self.working_encoders: set[str] | None = None
         self._presets: list[Preset] = []
 
         self._scroll = QScrollArea()
@@ -106,6 +107,7 @@ class TaskQueue(QWidget):
             row = FileRow(
                 p,
                 default_video_codec=self.default_video_codec,
+                working_encoders=self.working_encoders,
                 rel_subdir=item.rel_subdir,
             )
             row.set_presets(self._presets)
@@ -149,6 +151,12 @@ class TaskQueue(QWidget):
         self._presets = list(presets)
         for row in self._rows.values():
             row.set_presets(self._presets)
+
+    def set_working_encoders(self, working: set[str]) -> None:
+        """Обновить рабочие кодек/ускорение и перестроить комбо в открытых строках."""
+        self.working_encoders = set(working)
+        for row in self._rows.values():
+            row.set_working_encoders(self.working_encoders)
 
     def apply_preset(self, preset: Preset) -> None:
         for row in self._rows.values():

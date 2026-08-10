@@ -17,11 +17,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from flagship_converter.core.encoders import combo_key, resolve_accel
 from flagship_converter.i18n import t
 from flagship_converter.ui import theme
+from flagship_converter.ui.encoder_registry import EncoderRegistry
 from flagship_converter.ui.presets import Preset, PresetStore
 from flagship_converter.ui.video_codecs import (
+    DEFAULT_VIDEO_ACCEL,
     DEFAULT_VIDEO_CODEC,
+    VIDEO_ACCEL_IDS,
+    VIDEO_ACCEL_LABELS,
     VIDEO_CODEC_IDS,
     VIDEO_CODEC_LABELS,
 )
@@ -53,9 +58,10 @@ def _summary(preset: Preset) -> str:
 class PresetsPage(QWidget):
     apply_requested = Signal(str)
 
-    def __init__(self, store: PresetStore) -> None:
+    def __init__(self, store: PresetStore, encoders: EncoderRegistry) -> None:
         super().__init__()
         self._store = store
+        self._encoders = encoders
         self._cards: list[QFrame] = []
         self._editing_id: str | None = None
         self._editor_formats: dict[str, str] = {}
@@ -140,11 +146,15 @@ class PresetsPage(QWidget):
         self._codec = QComboBox()
         for codec_id in VIDEO_CODEC_IDS:
             self._codec.addItem(t(VIDEO_CODEC_LABELS[codec_id]), codec_id)
+        self._codec.currentIndexChanged.connect(self._rebuild_accel_items)
+        self._accel_label = QLabel(t("Ускорение"))
+        self._accel = QComboBox()
         for w in (
             self._quality_label, self._quality,
             self._abitrate_label, self._abitrate,
             self._vbitrate_label, self._vbitrate,
             self._codec_label, self._codec,
+            self._accel_label, self._accel,
         ):
             params_row.addWidget(w)
         params_row.addStretch()
@@ -248,8 +258,24 @@ class PresetsPage(QWidget):
         for w in (
             self._vbitrate_label, self._vbitrate,
             self._codec_label, self._codec,
+            self._accel_label, self._accel,
         ):
             w.setVisible(enabled and category == "video")
+
+    def _rebuild_accel_items(self) -> None:
+        """Оставить только ускорения, работающие для выбранного кодека."""
+        codec = str(self._codec.currentData() or DEFAULT_VIDEO_CODEC)
+        working = self._encoders.working()
+        previous = self._accel.currentData()
+        self._accel.blockSignals(True)
+        self._accel.clear()
+        for accel_id in VIDEO_ACCEL_IDS:
+            if combo_key(codec, accel_id) in working:
+                self._accel.addItem(t(VIDEO_ACCEL_LABELS[accel_id]), accel_id)
+        if self._accel.count() == 0:
+            self._accel.addItem(t(VIDEO_ACCEL_LABELS["cpu"]), "cpu")
+        self._accel.setCurrentIndex(max(0, self._accel.findData(previous)))
+        self._accel.blockSignals(False)
 
     def _start_new(self) -> None:
         self._editing_id = None
@@ -259,6 +285,8 @@ class PresetsPage(QWidget):
         self._abitrate.setCurrentText("192k")
         self._vbitrate.setCurrentText("2.5M")
         self._codec.setCurrentIndex(max(0, self._codec.findData(DEFAULT_VIDEO_CODEC)))
+        self._rebuild_accel_items()
+        self._accel.setCurrentIndex(max(0, self._accel.findData(DEFAULT_VIDEO_ACCEL)))
         self._cat_box.setCurrentIndex(0)
         self._on_editor_category(0)
         self._editor.setVisible(True)
@@ -276,6 +304,11 @@ class PresetsPage(QWidget):
         self._abitrate.setCurrentText(preset.audio_bitrate)
         self._vbitrate.setCurrentText(preset.video_bitrate)
         self._codec.setCurrentIndex(max(0, self._codec.findData(preset.video_codec)))
+        self._rebuild_accel_items()
+        accel = resolve_accel(
+            preset.video_accel, preset.video_codec, self._encoders.working()
+        )
+        self._accel.setCurrentIndex(max(0, self._accel.findData(accel)))
         self._cat_box.setCurrentIndex(0)
         self._on_editor_category(0)
         self._editor.setVisible(True)
@@ -291,6 +324,7 @@ class PresetsPage(QWidget):
             audio_bitrate=self._abitrate.currentText(),
             video_bitrate=self._vbitrate.currentText(),
             video_codec=self._codec.currentData(),
+            video_accel=self._accel.currentData(),
         )
         if self._editing_id:
             self._store.update(preset)
@@ -313,6 +347,8 @@ class PresetsPage(QWidget):
         self._codec_label.setText(t("Кодек"))
         for i, codec_id in enumerate(VIDEO_CODEC_IDS):
             self._codec.setItemText(i, t(VIDEO_CODEC_LABELS[codec_id]))
+        self._accel_label.setText(t("Ускорение"))
+        self._rebuild_accel_items()
         self._save_btn.setText(t("Сохранить"))
         self._cancel_btn.setText(t("Отмена"))
         self._rebuild_cards()
@@ -342,12 +378,13 @@ class PresetsPage(QWidget):
         self._name_edit.setStyleSheet(theme.input_qss(p))
         for w in (
             self._cat_box, self._fmt_box,
-            self._quality, self._abitrate, self._vbitrate, self._codec,
+            self._quality, self._abitrate, self._vbitrate, self._codec, self._accel,
         ):
             w.setStyleSheet(theme.input_qss(p))
         for lbl in (
             self._cat_label, self._fmt_label, self._quality_label,
             self._abitrate_label, self._vbitrate_label, self._codec_label,
+            self._accel_label,
         ):
             lbl.setStyleSheet(theme.text_style(p.text_secondary, 12, 400))
         self._save_btn.setStyleSheet(theme.secondary_button_qss(p))

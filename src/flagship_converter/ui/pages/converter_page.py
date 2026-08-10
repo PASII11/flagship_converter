@@ -22,6 +22,7 @@ from flagship_converter.core.expand import expand_input_paths
 from flagship_converter.core.models import ConversionPlan, JobStatus
 from flagship_converter.i18n import t
 from flagship_converter.ui import theme
+from flagship_converter.ui.encoder_registry import EncoderRegistry
 from flagship_converter.ui.presets import PresetStore
 from flagship_converter.ui.settings import AppSettings
 from flagship_converter.ui.widgets.command_bar import CommandBar
@@ -38,11 +39,13 @@ class ConverterPage(QWidget):
         engine: ConversionEngine,
         settings: AppSettings,
         store: PresetStore,
+        encoders: EncoderRegistry,
     ) -> None:
         super().__init__()
         self._engine = engine
         self._settings = settings
         self._store = store
+        self._encoders = encoders
         self._converting = False
         self._cancel_event: threading.Event | None = None
         self._active_runner: PlanRunner | None = None
@@ -50,8 +53,10 @@ class ConverterPage(QWidget):
         self._progress_by_job: dict[str, int] = {}
         self._build_ui()
         self._queue.default_video_codec = settings.default_video_codec
+        self._queue.working_encoders = encoders.working()
         self._queue.set_presets(store.presets())
         settings.changed.connect(self._on_settings_changed)
+        encoders.updated.connect(self._on_encoders_updated)
         self.apply_theme()
         self._sync_controls()
 
@@ -62,6 +67,9 @@ class ConverterPage(QWidget):
     def _on_settings_changed(self) -> None:
         self._sync_folder_text()
         self._queue.default_video_codec = self._settings.default_video_codec
+
+    def _on_encoders_updated(self) -> None:
+        self._queue.set_working_encoders(self._encoders.working())
 
     def _build_ui(self) -> None:
         col = QVBoxLayout(self)

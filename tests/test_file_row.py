@@ -91,21 +91,22 @@ def test_job_params_video_codec_is_an_id(app, tmp_path):
     f = tmp_path / "v.mkv"
     f.write_bytes(b"x")
     row = FileRow(f)
-    assert row.job_params["video_codec"] == "auto"
-    row._codec.setCurrentIndex(row._codec.findData("nvidia"))
-    assert row.job_params["video_codec"] == "nvidia"
+    assert row.job_params["video_codec"] == "h264"
+    row._codec.setCurrentIndex(row._codec.findData("h265"))
+    assert row.job_params["video_codec"] == "h265"
 
 
 def test_apply_preset_sets_codec_by_id(app, tmp_path):
     f = tmp_path / "v.mkv"
     f.write_bytes(b"x")
-    row = FileRow(f)
+    row = FileRow(f, working_encoders={"h264:cpu", "h265:cpu", "h265:amd"})
     preset = Preset(
         id="v1", name="Video", builtin=False,
-        formats={"video": "mp4"}, video_codec="intel",
+        formats={"video": "mp4"}, video_codec="h265", video_accel="amd",
     )
     row.apply_preset(preset)
-    assert row.job_params["video_codec"] == "intel"
+    assert row.job_params["video_codec"] == "h265"
+    assert row.job_params["video_accel"] == "amd"
 
 
 def test_retranslate_updates_labels_and_error(app, tmp_path):
@@ -145,10 +146,56 @@ def test_construct_time_translation(app, tmp_path):
     assert "Image" in row._meta.text()
 
 
-def _video_row(tmp_path):
+def _video_row(tmp_path, working=None):
     f = tmp_path / "v.mp4"
     f.write_bytes(b"x")
-    return FileRow(f)
+    if working is None:
+        working = {"h264:cpu", "h265:cpu", "av1:cpu", "h264:amd"}
+    return FileRow(f, working_encoders=working)
+
+
+def test_codec_combo_lists_real_codecs(app, tmp_path):
+    row = _video_row(tmp_path)
+    items = [row._codec.itemData(i) for i in range(row._codec.count())]
+    assert items == ["h264", "h265", "av1"]
+
+
+def test_accel_combo_only_working(app, tmp_path):
+    row = _video_row(tmp_path, working={"h264:cpu", "h264:amd", "h265:amd"})
+    items = [row._accel.itemData(i) for i in range(row._accel.count())]
+    assert items == ["cpu", "amd"]
+
+
+def test_accel_items_follow_codec(app, tmp_path):
+    row = _video_row(tmp_path, working={"h264:cpu", "h264:amd", "h265:cpu"})
+    row._codec.setCurrentIndex(row._codec.findData("h265"))
+    items = [row._accel.itemData(i) for i in range(row._accel.count())]
+    assert items == ["cpu"]
+
+
+def test_job_params_include_codec_and_accel(app, tmp_path):
+    row = _video_row(tmp_path, working={"h264:cpu", "h264:amd"})
+    params = row.job_params
+    assert params["video_codec"] == "h264"
+    assert params["video_accel"] == "cpu"
+    row._accel.setCurrentIndex(row._accel.findData("amd"))
+    assert row.job_params["video_accel"] == "amd"
+
+
+def test_unavailable_accel_falls_back(app, tmp_path):
+    row = _video_row(tmp_path, working={"h264:cpu"})
+    assert row.job_params["video_accel"] == "cpu"
+
+
+def test_accel_hidden_for_webm_and_non_video(app, tmp_path):
+    row = _video_row(tmp_path)
+    row._format_box.setCurrentText("mp4")
+    assert row._accel.isVisibleTo(row)
+    assert row._codec.isVisibleTo(row)
+    row._format_box.setCurrentText("webm")
+    assert not row._accel.isVisibleTo(row)
+    row._format_box.setCurrentText("mp3")
+    assert not row._accel.isVisibleTo(row)
 
 
 def test_gif_target_shows_gif_controls(app, tmp_path):

@@ -81,13 +81,36 @@ def test_pending_count_excludes_done(app, tmp_path):
 
 def test_default_video_codec_applied_to_new_rows(app, tmp_path):
     q = TaskQueue()
-    q.default_video_codec = "nvidia"
+    q.default_video_codec = "h265"
     f = tmp_path / "v.mkv"
     f.write_bytes(b"x")
     q.add_files([f])
     row = q.rows()[0]
-    assert row.job_params["video_codec"] == "nvidia"
+    assert row.job_params["video_codec"] == "h265"
     assert row.is_overridden is False
+
+
+def test_working_encoders_applied_to_new_rows(app, tmp_path):
+    q = TaskQueue()
+    q.working_encoders = {"h264:cpu", "h264:amd"}
+    f = tmp_path / "v.mkv"
+    f.write_bytes(b"x")
+    q.add_files([f])
+    row = q.rows()[0]
+    items = [row._accel.itemData(i) for i in range(row._accel.count())]
+    assert items == ["cpu", "amd"]
+
+
+def test_set_working_encoders_updates_existing_rows(app, tmp_path):
+    q = TaskQueue()
+    f = tmp_path / "v.mkv"
+    f.write_bytes(b"x")
+    q.add_files([f])
+    row = q.rows()[0]
+    assert [row._accel.itemData(i) for i in range(row._accel.count())] == ["cpu"]
+    q.set_working_encoders({"h264:cpu", "h264:amd"})
+    assert q.working_encoders == {"h264:cpu", "h264:amd"}
+    assert [row._accel.itemData(i) for i in range(row._accel.count())] == ["cpu", "amd"]
 
 
 def test_retranslate_updates_empty_state(app, tmp_path):

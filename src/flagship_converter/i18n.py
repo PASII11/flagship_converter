@@ -33,8 +33,8 @@ _TRANSLATIONS: dict[str, str] = {
     "Авто": "Auto",
     "Максимум параллельных задач": "Max parallel tasks",
     "Кодек видео по умолчанию": "Default video codec",
+    "Ускорение по умолчанию": "Default acceleration",
     "Язык": "Language",
-    "Авто (CPU x264)": "Auto (CPU x264)",
     # converter_page.py
     "Добавьте файлы или папки, или перетащите их в окно": (
         "Add files or folders, or drag them into the window"
@@ -77,6 +77,8 @@ _TRANSLATIONS: dict[str, str] = {
     "Битрейт аудио": "Audio bitrate",
     "Битрейт видео": "Video bitrate",
     "Кодек": "Codec",
+    "Ускорение": "Acceleration",
+    "Процессор": "CPU",
     "Частота кадров": "Frame rate",
     "Ширина": "Width",
     "Оригинал": "Original",
