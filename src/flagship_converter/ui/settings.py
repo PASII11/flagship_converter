@@ -3,7 +3,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import QLocale, QObject, QSettings, Signal
 
-from flagship_converter.ui.video_codecs import DEFAULT_VIDEO_CODEC, migrate_video_codec
+from flagship_converter.ui.video_codecs import (
+    DEFAULT_VIDEO_ACCEL,
+    DEFAULT_VIDEO_CODEC,
+    migrate_video_accel,
+    migrate_video_codec,
+)
 
 DEFAULT_CODEC = DEFAULT_VIDEO_CODEC
 
@@ -84,3 +89,15 @@ class AppSettings(QObject):
     @default_video_codec.setter
     def default_video_codec(self, value: str) -> None:
         self._set("default_video_codec", value)
+
+    @property
+    def default_video_accel(self) -> str:
+        raw = self._s.value("default_video_accel")
+        if raw is None:
+            # Совместимость: раньше бэкенд хранился в ключе кодека.
+            raw = self._s.value("default_video_codec", DEFAULT_VIDEO_ACCEL)
+        return migrate_video_accel(str(raw))
+
+    @default_video_accel.setter
+    def default_video_accel(self, value: str) -> None:
+        self._set("default_video_accel", value)

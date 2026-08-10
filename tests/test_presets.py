@@ -70,7 +70,9 @@ def test_legacy_video_codec_text_is_migrated_on_load(tmp_path: Path):
     store = PresetStore(path)
     loaded = store.get("u1")
     assert loaded is not None
-    assert loaded.video_codec == "nvidia"
+    # Старые значения бэкенда теперь интерпретируются как ускорение
+    assert loaded.video_codec == "h264"
+    assert loaded.video_accel == "nvidia"
 
 
 def test_already_migrated_video_codec_id_is_kept(tmp_path: Path):
@@ -87,4 +89,13 @@ def test_already_migrated_video_codec_id_is_kept(tmp_path: Path):
         encoding="utf-8",
     )
     store = PresetStore(path)
-    assert store.get("u2").video_codec == "amd"
+    loaded = store.get("u2")
+    # Старое значение "amd" (бэкенд) теперь интерпретируется как ускорение
+    assert loaded.video_codec == "h264"
+    assert loaded.video_accel == "amd"
+
+
+def test_preset_has_accel_default():
+    p = Preset(id="x", name="X", builtin=False)
+    assert p.video_codec == "h264"
+    assert p.video_accel == "cpu"

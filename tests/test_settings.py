@@ -18,7 +18,8 @@ def test_defaults():
     assert s.fixed_output_dir == ""
     assert s.overwrite is False
     assert s.max_workers == 0
-    assert s.default_video_codec == "auto"
+    assert s.default_video_codec == "h264"
+    assert s.default_video_accel == "cpu"
     assert s.language in ("ru", "en")
 
 
@@ -68,4 +69,23 @@ def test_legacy_default_video_codec_text_is_migrated():
     qs = _mem_settings()
     qs.setValue("default_video_codec", "NVIDIA (NVENC)")
     s = AppSettings(qs)
-    assert s.default_video_codec == "nvidia"
+    # Старые значения бэкенда теперь интерпретируются как ускорение
+    assert s.default_video_codec == "h264"
+    assert s.default_video_accel == "nvidia"
+
+
+def test_default_video_accel_falls_back_to_legacy_codec_key():
+    """Старый ключ default_video_codec=amd даёт ускорение amd и кодек h264."""
+    qs = _mem_settings()
+    qs.setValue("default_video_codec", "amd")
+    s = AppSettings(qs)
+    assert s.default_video_codec == "h264"
+    assert s.default_video_accel == "amd"
+
+
+def test_default_video_accel_roundtrip():
+    qs = _mem_settings()
+    s = AppSettings(qs)
+    assert s.default_video_accel == "cpu"
+    s.default_video_accel = "amd"
+    assert s.default_video_accel == "amd"

@@ -8,7 +8,12 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QStandardPaths, Signal
 
-from flagship_converter.ui.video_codecs import DEFAULT_VIDEO_CODEC, migrate_video_codec
+from flagship_converter.ui.video_codecs import (
+    DEFAULT_VIDEO_ACCEL,
+    DEFAULT_VIDEO_CODEC,
+    migrate_video_accel,
+    migrate_video_codec,
+)
 
 DEFAULT_CODEC = DEFAULT_VIDEO_CODEC
 
@@ -23,6 +28,7 @@ class Preset:
     audio_bitrate: str = "192k"
     video_bitrate: str = "2.5M"
     video_codec: str = DEFAULT_CODEC
+    video_accel: str = DEFAULT_VIDEO_ACCEL
 
 
 BUILTIN_PRESETS: list[Preset] = []
@@ -86,6 +92,7 @@ class PresetStore(QObject):
             audio_bitrate=source.audio_bitrate,
             video_bitrate=source.video_bitrate,
             video_codec=source.video_codec,
+            video_accel=source.video_accel,
         )
         self.add(copy)
         return copy
@@ -99,6 +106,9 @@ class PresetStore(QObject):
                     "builtin": False,
                     "video_codec": migrate_video_codec(
                         item.get("video_codec", DEFAULT_CODEC)
+                    ),
+                    "video_accel": migrate_video_accel(
+                        item.get("video_accel", item.get("video_codec", ""))
                     ),
                 })
                 for item in raw.get("presets", [])
