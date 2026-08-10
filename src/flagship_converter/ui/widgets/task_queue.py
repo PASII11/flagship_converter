@@ -31,6 +31,7 @@ class TaskQueue(QWidget):
         super().__init__(parent)
         self._rows: dict[str, FileRow] = {}
         self.default_video_codec: str | None = None
+        self.default_video_accel: str | None = None
         self.working_encoders: set[str] | None = None
         self._presets: list[Preset] = []
 
@@ -107,6 +108,7 @@ class TaskQueue(QWidget):
             row = FileRow(
                 p,
                 default_video_codec=self.default_video_codec,
+                default_video_accel=self.default_video_accel,
                 working_encoders=self.working_encoders,
                 rel_subdir=item.rel_subdir,
             )

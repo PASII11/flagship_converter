@@ -26,6 +26,15 @@ class AppSettings(QObject):
         if not self._s.contains("language"):
             self._s.setValue("language", detect_system_language())
             self._s.sync()
+        # Совместимость: раньше ускорение хранилось в ключе кодека. Переносим
+        # его в новый ключ один раз, иначе следующее изменение кодека
+        # перезапишет legacy-ключ и старое ускорение станет недостижимым.
+        if not self._s.contains("default_video_accel") and self._s.contains(
+            "default_video_codec"
+        ):
+            legacy = str(self._s.value("default_video_codec"))
+            self._s.setValue("default_video_accel", migrate_video_accel(legacy))
+            self._s.sync()
 
     def _set(self, key: str, value: object) -> None:
         self._s.setValue(key, value)

@@ -53,6 +53,7 @@ class ConverterPage(QWidget):
         self._progress_by_job: dict[str, int] = {}
         self._build_ui()
         self._queue.default_video_codec = settings.default_video_codec
+        self._queue.default_video_accel = settings.default_video_accel
         self._queue.working_encoders = encoders.working()
         self._queue.set_presets(store.presets())
         settings.changed.connect(self._on_settings_changed)
@@ -67,6 +68,7 @@ class ConverterPage(QWidget):
     def _on_settings_changed(self) -> None:
         self._sync_folder_text()
         self._queue.default_video_codec = self._settings.default_video_codec
+        self._queue.default_video_accel = self._settings.default_video_accel
 
     def _on_encoders_updated(self) -> None:
         self._queue.set_working_encoders(self._encoders.working())

@@ -83,6 +83,18 @@ def test_default_video_accel_falls_back_to_legacy_codec_key():
     assert s.default_video_accel == "amd"
 
 
+def test_migrated_video_accel_persists_and_survives_codec_change():
+    """Миграция ускорения записывается в настройки один раз при создании,
+    поэтому последующая смена кодека не затирает старое ускорение."""
+    qs = _mem_settings()
+    qs.setValue("default_video_codec", "amd")
+    s = AppSettings(qs)
+    assert qs.value("default_video_accel") == "amd"
+
+    s.default_video_codec = "h265"
+    assert s.default_video_accel == "amd"
+
+
 def test_default_video_accel_roundtrip():
     qs = _mem_settings()
     s = AppSettings(qs)

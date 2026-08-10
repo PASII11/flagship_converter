@@ -123,9 +123,12 @@ class FileRow(QFrame):
         if default_video_accel:
             self._applying = True
             try:
-                self._accel.setCurrentIndex(
-                    max(0, self._accel.findData(default_video_accel))
+                accel = resolve_accel(
+                    default_video_accel,
+                    str(self._codec.currentData() or DEFAULT_VIDEO_CODEC),
+                    self._working,
                 )
+                self._accel.setCurrentIndex(max(0, self._accel.findData(accel)))
             finally:
                 self._applying = False
         self.apply_theme()

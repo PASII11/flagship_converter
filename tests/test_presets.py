@@ -75,7 +75,7 @@ def test_legacy_video_codec_text_is_migrated_on_load(tmp_path: Path):
     assert loaded.video_accel == "nvidia"
 
 
-def test_already_migrated_video_codec_id_is_kept(tmp_path: Path):
+def test_legacy_backend_id_splits_into_codec_and_accel(tmp_path: Path):
     path = tmp_path / "presets.json"
     path.write_text(
         json.dumps({

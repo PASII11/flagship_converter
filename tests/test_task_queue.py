@@ -90,6 +90,18 @@ def test_default_video_codec_applied_to_new_rows(app, tmp_path):
     assert row.is_overridden is False
 
 
+def test_default_video_accel_applied_to_new_rows(app, tmp_path):
+    q = TaskQueue()
+    q.working_encoders = {"h264:cpu", "h264:amd"}
+    q.default_video_accel = "amd"
+    f = tmp_path / "v.mkv"
+    f.write_bytes(b"x")
+    q.add_files([f])
+    row = q.rows()[0]
+    assert row.job_params["video_accel"] == "amd"
+    assert row.is_overridden is False
+
+
 def test_working_encoders_applied_to_new_rows(app, tmp_path):
     q = TaskQueue()
     q.working_encoders = {"h264:cpu", "h264:amd"}

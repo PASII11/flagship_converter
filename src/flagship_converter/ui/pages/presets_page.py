@@ -70,6 +70,7 @@ class PresetsPage(QWidget):
         self._rebuild_cards()
         self.apply_theme()
         store.changed.connect(self._rebuild_cards)
+        encoders.updated.connect(self._on_encoders_updated)
 
     def _build_ui(self) -> None:
         col = QVBoxLayout(self)
@@ -261,6 +262,9 @@ class PresetsPage(QWidget):
             self._accel_label, self._accel,
         ):
             w.setVisible(enabled and category == "video")
+
+    def _on_encoders_updated(self) -> None:
+        self._rebuild_accel_items()
 
     def _rebuild_accel_items(self) -> None:
         """Оставить только ускорения, работающие для выбранного кодека."""

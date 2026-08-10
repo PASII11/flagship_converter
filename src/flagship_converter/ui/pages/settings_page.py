@@ -155,6 +155,11 @@ class SettingsPage(QWidget):
     def _on_codec_changed(self, _index: int) -> None:
         self._settings.default_video_codec = str(self._codec_box.currentData())
         self._rebuild_accel_box()
+        # Ребилд мог откатить недоступное ускорение на «Процессор» — синхронизируем
+        # сохранённое значение с тем, что реально показано в комбо.
+        selected = str(self._accel_box.currentData())
+        if selected != self._settings.default_video_accel:
+            self._settings.default_video_accel = selected
 
     def _on_accel_changed(self, _index: int) -> None:
         self._settings.default_video_accel = str(self._accel_box.currentData())
