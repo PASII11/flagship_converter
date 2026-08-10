@@ -164,7 +164,7 @@ def test_no_target_size_keeps_manual_bitrate(ffmpeg_calls, tmp_path):
 
 
 def test_video_output_forces_8bit_pixel_format(ffmpeg_calls, tmp_path):
-    _convert(tmp_path, "mp4", {"video_codec": "amd"})
+    _convert(tmp_path, "mp4", {"video_codec": "h264", "video_accel": "amd"})
     (cmd,) = ffmpeg_calls
     assert cmd[cmd.index("-c:v") + 1] == "h264_amf"
     assert cmd[cmd.index("-pix_fmt") + 1] == "yuv420p"
@@ -174,3 +174,28 @@ def test_webm_output_forces_8bit_pixel_format(ffmpeg_calls, tmp_path):
     _convert(tmp_path, "webm", {})
     (cmd,) = ffmpeg_calls
     assert cmd[cmd.index("-pix_fmt") + 1] == "yuv420p"
+
+
+def test_codec_accel_pairs_select_encoder(ffmpeg_calls, tmp_path):
+    for codec, accel, expected in (
+        ("h264", "cpu", "libx264"),
+        ("h264", "amd", "h264_amf"),
+        ("h265", "amd", "hevc_amf"),
+        ("av1", "cpu", "libsvtav1"),
+    ):
+        ffmpeg_calls.clear()
+        _convert(tmp_path, "mp4", {"video_codec": codec, "video_accel": accel})
+        (cmd,) = ffmpeg_calls
+        assert cmd[cmd.index("-c:v") + 1] == expected
+
+
+def test_defaults_to_h264_cpu(ffmpeg_calls, tmp_path):
+    _convert(tmp_path, "mp4", {})
+    (cmd,) = ffmpeg_calls
+    assert cmd[cmd.index("-c:v") + 1] == "libx264"
+
+
+def test_unknown_pair_falls_back_to_h264_cpu(ffmpeg_calls, tmp_path):
+    _convert(tmp_path, "mp4", {"video_codec": "vp9", "video_accel": "amd"})
+    (cmd,) = ffmpeg_calls
+    assert cmd[cmd.index("-c:v") + 1] == "libx264"

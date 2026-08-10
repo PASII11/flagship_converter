@@ -370,7 +370,7 @@ def test_video_converter_maps_amd_codec_id(monkeypatch) -> None:
 
     video.VideoConverter().convert(
         Path("in.mp4"), Path("out.mp4"),
-        {"video_bitrate": "2.5M", "video_codec": "amd"},
+        {"video_bitrate": "2.5M", "video_codec": "h264", "video_accel": "amd"},
         cancel_cb=lambda: False,
     )
     assert "h264_amf" in captured["cmd"]

@@ -13,6 +13,7 @@ from flagship_converter.core.converters.media import (
     probe_duration_seconds,
     run_ffmpeg,
 )
+from flagship_converter.core.encoders import encoder_name
 
 SUPPORTED_INPUT = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".flv", ".m4v"}
 AUDIO_TARGETS = {"mp3", "wav", "flac", "aac", "ogg"}
@@ -60,7 +61,8 @@ class VideoConverter:
             return
 
         video_bitrate = str(params.get("video_bitrate", "2.5M"))
-        codec_id = str(params.get("video_codec", "auto"))
+        codec_id = str(params.get("video_codec", "h264"))
+        accel_id = str(params.get("video_accel", "cpu"))
         target_size_mb = int(params.get("target_size_mb", 0))
 
         size_args: list[str] = []
@@ -85,14 +87,10 @@ class VideoConverter:
                 ["-c:v", "libvpx-vp9", "-b:v", video_bitrate, *size_args, *pix_args, *opus_args]
             )
         else:
-            if codec_id == "amd":
-                vcodec = "h264_amf"
-            elif codec_id == "nvidia":
-                vcodec = "h264_nvenc"
-            elif codec_id == "intel":
-                vcodec = "h264_qsv"
-            else:
-                vcodec = "libx264"
+            try:
+                vcodec = encoder_name(codec_id, accel_id)
+            except ValueError:
+                vcodec = encoder_name("h264", "cpu")
 
             cmd.extend(["-c:v", vcodec, "-b:v", video_bitrate, *size_args, *pix_args, *aac_args])
 
