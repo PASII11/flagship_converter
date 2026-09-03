@@ -168,6 +168,26 @@ def test_update_check_runs_once_when_enabled(app, tmp_path, encoders, monkeypatc
     assert calls == [1]  # второй проверки не происходит
 
 
+def test_disabling_setting_hides_shown_update_button(app, tmp_path, encoders, monkeypatch):
+    """Выключение настройки прячет уже показанную кнопку «Доступно обновление»."""
+    monkeypatch.setattr(uc.UpdateChecker, "start", lambda self: None)
+    QCoreApplication.setOrganizationName("FlagshipTest")
+    qs = QSettings("FlagshipTest", "MainWindowUpdateHideTests")
+    qs.clear()
+    settings = AppSettings(qs)
+    win = MainWindow(
+        settings=settings,
+        store=PresetStore(tmp_path / "p.json"),
+        engine=ConversionEngine(),
+        encoders=encoders,
+        check_updates=True,
+    )
+    win._show_update_button("v9.9.9")
+    assert not win._update_btn.isHidden()
+    settings.check_updates = False
+    assert win._update_btn.isHidden()
+
+
 def test_enabling_setting_starts_check(app, tmp_path, encoders, monkeypatch):
     calls: list[int] = []
     monkeypatch.setattr(uc.UpdateChecker, "start", lambda self: calls.append(1))
