@@ -92,3 +92,26 @@ def test_retranslate_updates_labels(app, settings, encoders):
     assert page._language_label.text() == "Language"
     assert page._codec_box.itemText(0) == "H.264"
     assert page._accel_label.text() == "Default acceleration"
+
+
+def test_updates_checkbox_reflects_setting(app, settings, encoders):
+    settings.check_updates = False
+    page = SettingsPage(settings, encoders)
+    assert page._updates_box.isChecked() is False
+
+
+def test_updates_checkbox_writes_setting(app, settings, encoders):
+    page = SettingsPage(settings, encoders)
+    page._updates_box.setChecked(False)
+    assert settings.check_updates is False
+    page._updates_box.setChecked(True)
+    assert settings.check_updates is True
+
+
+def test_updates_label_retranslates(app, settings, encoders):
+    from flagship_converter import i18n
+
+    page = SettingsPage(settings, encoders)
+    i18n.set_language("en")
+    page.retranslate()
+    assert page._updates_label.text() == "Check for updates"

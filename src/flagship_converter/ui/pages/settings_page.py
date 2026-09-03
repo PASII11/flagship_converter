@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -149,6 +150,13 @@ class SettingsPage(QWidget):
         )
         panel_col.addWidget(row)
 
+        self._updates_box = QCheckBox()
+        self._updates_box.toggled.connect(self._on_updates_toggled)
+        row, self._updates_label = self._row(
+            t("Проверять обновления"), self._updates_box
+        )
+        panel_col.addWidget(row)
+
         col.addWidget(self._panel)
         col.addStretch()
 
@@ -163,6 +171,9 @@ class SettingsPage(QWidget):
 
     def _on_accel_changed(self, _index: int) -> None:
         self._settings.default_video_accel = str(self._accel_box.currentData())
+
+    def _on_updates_toggled(self, checked: bool) -> None:
+        self._settings.check_updates = checked
 
     def _on_encoders_updated(self) -> None:
         self._rebuild_accel_box()
@@ -207,6 +218,9 @@ class SettingsPage(QWidget):
         )
         self._codec_box.blockSignals(False)
         self._rebuild_accel_box()
+        self._updates_box.blockSignals(True)
+        self._updates_box.setChecked(s.check_updates)
+        self._updates_box.blockSignals(False)
         if s.fixed_output_dir:
             self._folder_btn.setText(s.fixed_output_dir)
 
@@ -244,6 +258,7 @@ class SettingsPage(QWidget):
             self._codec_box.setItemText(i, t(VIDEO_CODEC_LABELS[codec_id]))
         self._accel_label.setText(t("Ускорение по умолчанию"))
         self._rebuild_accel_box()
+        self._updates_label.setText(t("Проверять обновления"))
 
     def apply_theme(self, p: theme.Palette | None = None) -> None:
         p = p or theme.palette()

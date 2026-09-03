@@ -101,3 +101,18 @@ def test_default_video_accel_roundtrip():
     assert s.default_video_accel == "cpu"
     s.default_video_accel = "amd"
     assert s.default_video_accel == "amd"
+
+
+def test_check_updates_default_true():
+    s = AppSettings(_mem_settings())
+    assert s.check_updates is True
+
+
+def test_check_updates_roundtrip():
+    qs = _mem_settings()
+    s = AppSettings(qs)
+    s.check_updates = False
+    assert s.check_updates is False
+
+    s2 = AppSettings(QSettings("FlagshipTest", "UnitTests"))
+    assert s2.check_updates is False

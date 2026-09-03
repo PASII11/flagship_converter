@@ -3,6 +3,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QSettings
 from PySide6.QtWidgets import QApplication
 
+from flagship_converter.core import update_checker as uc
 from flagship_converter.core.engine import ConversionEngine
 from flagship_converter.ui import theme
 from flagship_converter.ui.main_window import MainWindow
@@ -127,3 +128,61 @@ def test_add_files_from_cli_empty_list(window):
     window.add_files_from_cli([])
 
     assert window.isVisible()
+
+
+def test_update_check_skipped_when_disabled(app, tmp_path, encoders, monkeypatch):
+    calls: list[int] = []
+    monkeypatch.setattr(uc.UpdateChecker, "start", lambda self: calls.append(1))
+    QCoreApplication.setOrganizationName("FlagshipTest")
+    qs = QSettings("FlagshipTest", "MainWindowUpdateSkipTests")
+    qs.clear()
+    settings = AppSettings(qs)
+    settings.check_updates = False
+    MainWindow(
+        settings=settings,
+        store=PresetStore(tmp_path / "p.json"),
+        engine=ConversionEngine(),
+        encoders=encoders,
+        check_updates=True,
+    )
+    assert calls == []
+
+
+def test_update_check_runs_once_when_enabled(app, tmp_path, encoders, monkeypatch):
+    calls: list[int] = []
+    monkeypatch.setattr(uc.UpdateChecker, "start", lambda self: calls.append(1))
+    QCoreApplication.setOrganizationName("FlagshipTest")
+    qs = QSettings("FlagshipTest", "MainWindowUpdateOnceTests")
+    qs.clear()
+    settings = AppSettings(qs)
+    MainWindow(
+        settings=settings,
+        store=PresetStore(tmp_path / "p.json"),
+        engine=ConversionEngine(),
+        encoders=encoders,
+        check_updates=True,
+    )
+    assert calls == [1]
+    settings.theme_mode = "dark"  # любое другое изменение настроек
+    settings.theme_mode = "light"
+    assert calls == [1]  # второй проверки не происходит
+
+
+def test_enabling_setting_starts_check(app, tmp_path, encoders, monkeypatch):
+    calls: list[int] = []
+    monkeypatch.setattr(uc.UpdateChecker, "start", lambda self: calls.append(1))
+    QCoreApplication.setOrganizationName("FlagshipTest")
+    qs = QSettings("FlagshipTest", "MainWindowUpdateEnableTests")
+    qs.clear()
+    settings = AppSettings(qs)
+    settings.check_updates = False
+    MainWindow(
+        settings=settings,
+        store=PresetStore(tmp_path / "p.json"),
+        engine=ConversionEngine(),
+        encoders=encoders,
+        check_updates=True,
+    )
+    assert calls == []
+    settings.check_updates = True
+    assert calls == [1]

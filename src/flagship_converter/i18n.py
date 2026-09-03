@@ -35,6 +35,7 @@ _TRANSLATIONS: dict[str, str] = {
     "Кодек видео по умолчанию": "Default video codec",
     "Ускорение по умолчанию": "Default acceleration",
     "Язык": "Language",
+    "Проверять обновления": "Check for updates",
     # converter_page.py
     "Добавьте файлы или папки, или перетащите их в окно": (
         "Add files or folders, or drag them into the window"

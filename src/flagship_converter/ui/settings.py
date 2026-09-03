@@ -83,6 +83,14 @@ class AppSettings(QObject):
         self._set("overwrite", bool(value))
 
     @property
+    def check_updates(self) -> bool:
+        return self._s.value("check_updates", True, type=bool)
+
+    @check_updates.setter
+    def check_updates(self, value: bool) -> None:
+        self._set("check_updates", bool(value))
+
+    @property
     def max_workers(self) -> int:
         return self._s.value("max_workers", 0, type=int)
 

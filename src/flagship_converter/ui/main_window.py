@@ -64,10 +64,11 @@ class MainWindow(QMainWindow):
         self._encoders.start()
 
         self._update_checker: UpdateChecker | None = None
+        self._update_started = False
         if check_updates:
             self._update_checker = UpdateChecker(self)
             self._update_checker.update_available.connect(self._show_update_button)
-            self._update_checker.start()
+            self._maybe_start_update_check()
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -143,6 +144,15 @@ class MainWindow(QMainWindow):
             self._settings.theme_mode, "system"
         )
 
+    def _maybe_start_update_check(self) -> None:
+        """Одна проверка за сессию и только при включённой настройке."""
+        if self._update_checker is None or self._update_started:
+            return
+        if not self._settings.check_updates:
+            return
+        self._update_started = True
+        self._update_checker.start()
+
     def _show_update_button(self, tag: str) -> None:
         self._update_tag = tag
         self._update_btn.setText(
@@ -167,6 +177,10 @@ class MainWindow(QMainWindow):
         self._apply_theme()
         self._retranslate()
         self._engine.set_max_workers(self._settings.max_workers or None)
+        if self._settings.check_updates:
+            self._maybe_start_update_check()
+        else:
+            self._update_btn.hide()
 
     def _connect_system_theme_listener(self) -> None:
         qapp = QApplication.instance()
