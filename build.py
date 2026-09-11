@@ -10,6 +10,29 @@ from pathlib import Path
 
 DATA_SEP = ";" if os.name == "nt" else ":"
 
+# Модели docling, которые реально загружает приложение, и файлы, по которым
+# проверяется их наличие (пути относительно папки моделей). Ключ — имя модели
+# в CLI `docling-tools models download`. Сверяется с дефолтами docling в
+# tests/test_build.py.
+DOCLING_MODEL_FILES: dict[str, list[str]] = {
+    "layout": [
+        "docling-project--docling-layout-heron/model.safetensors",
+        "docling-project--docling-layout-heron/config.json",
+        "docling-project--docling-layout-heron/preprocessor_config.json",
+    ],
+    "tableformer": [
+        "docling-project--docling-models/model_artifacts/tableformer/accurate/"
+        "tableformer_accurate.safetensors",
+        "docling-project--docling-models/model_artifacts/tableformer/accurate/tm_config.json",
+    ],
+    "rapidocr": [
+        "RapidOcr/torch/PP-OCRv4/det/ch_PP-OCRv4_det_infer.pth",
+        "RapidOcr/torch/PP-OCRv4/cls/ch_ptocr_mobile_v2.0_cls_infer.pth",
+        "RapidOcr/torch/PP-OCRv4/rec/ch_PP-OCRv4_rec_infer.pth",
+        "RapidOcr/paddle/PP-OCRv4/rec/ch_PP-OCRv4_rec_infer/ppocr_keys_v1.txt",
+    ],
+}
+
 
 def _required_binary(name: str, default_paths: list[Path] | None = None) -> Path:
     found = shutil.which(name)
@@ -30,9 +53,24 @@ def _package_dir(package: str) -> Path:
     return Path(spec.origin).resolve().parent
 
 
+def _missing_models(models_dir: Path) -> list[str]:
+    """Модели из DOCLING_MODEL_FILES, у которых нет хотя бы одного файла."""
+    return [
+        name
+        for name, files in DOCLING_MODEL_FILES.items()
+        if not all((models_dir / rel).is_file() for rel in files)
+    ]
+
+
 def _ensure_docling_models(build_dir: Path) -> Path:
+    """Докачать недостающие модели штатным загрузчиком docling.
+
+    Проверка идёт по файлам, а не по «папка не пуста»: иначе модель, добавленная
+    в набор после первой загрузки (так случилось с RapidOCR), не докачивается.
+    """
     models_dir = build_dir / "docling_models"
-    if models_dir.exists() and any(models_dir.iterdir()):
+    missing = _missing_models(models_dir)
+    if not missing:
         return models_dir
 
     models_dir.mkdir(parents=True, exist_ok=True)
@@ -43,6 +81,7 @@ def _ensure_docling_models(build_dir: Path) -> Path:
             "docling.cli.tools",
             "models",
             "download",
+            *missing,
             "--output-dir",
             str(models_dir),
         ],
