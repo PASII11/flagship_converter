@@ -212,3 +212,22 @@ def test_verify_bundle_reports_missing_binary(tmp_path):
 
     with pytest.raises(RuntimeError, match="ffmpeg.exe"):
         build._verify_bundle(tmp_path)
+
+
+def test_docling_defaults_match_build_assumptions():
+    """Сторож: build.py оставляет только модели, которые docling грузит по умолчанию."""
+    from docling.datamodel.pipeline_options import PdfPipelineOptions, TableFormerMode
+    from docling.models.stages.ocr.rapid_ocr_model import RapidOcrModel
+
+    hint = "docling сменил дефолты: сверить DOCLING_MODEL_FILES и UNUSED_MODEL_DIRS в build.py"
+    options = PdfPipelineOptions()
+    assert options.table_structure_options.mode == TableFormerMode.ACCURATE, hint
+    assert options.do_picture_classification is False, hint
+    layout_folder = options.layout_options.model_spec.model_repo_folder
+    assert layout_folder == "docling-project--docling-layout-heron", hint
+
+    assert RapidOcrModel._model_repo_folder == "RapidOcr", hint
+    torch_models = RapidOcrModel._default_models["torch"]
+    keys = ("det_model_path", "cls_model_path", "rec_model_path", "rec_keys_path")
+    expected = {f"RapidOcr/{torch_models[key]['path']}" for key in keys}
+    assert set(build.DOCLING_MODEL_FILES["rapidocr"]) == expected, hint
