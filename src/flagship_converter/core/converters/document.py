@@ -109,6 +109,10 @@ def _ocr_options(artifacts_path: Path, language: str = DEFAULT_OCR_LANGUAGE) -> 
         use_cls=False,
         rec_model_path=str(base / lang.rec_model.path),
         rec_keys_path=str(base / lang.rec_keys.path),
+        # Один поток на конвертацию, как у остального конвейера (num_threads=1,
+        # OMP_NUM_THREADS=1): RapidOCR берёт число потоков onnxruntime отсюда,
+        # а не из accelerator_options docling.
+        rapidocr_params={"EngineConfig.onnxruntime.intra_op_num_threads": 1},
     )
 
 

@@ -38,3 +38,15 @@ def test_docling_conversion_uses_ocr_options(tmp_path, monkeypatch):
         document._docling_convert_document(tmp_path / "input.pdf")
 
     assert captured["ocr"] == document._ocr_options(tmp_path)
+
+
+def test_ocr_options_pin_onnxruntime_to_one_thread(tmp_path):
+    options = document._ocr_options(tmp_path)
+    assert options.rapidocr_params == {"EngineConfig.onnxruntime.intra_op_num_threads": 1}
+
+
+def test_ocr_options_leave_detection_models_to_docling_defaults(tmp_path):
+    options = document._ocr_options(tmp_path)
+    assert options.det_model_path is None
+    assert options.cls_model_path is None
+    assert options.font_path is None
