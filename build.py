@@ -43,6 +43,13 @@ UNUSED_MODEL_DIRS: tuple[str, ...] = (
     "docling-project--docling-models/model_artifacts/tableformer/fast",
 )
 
+# Файлы разработки и дубль моделей в собранном бандле (пути относительно
+# _internal): при работе приложения их не открывает ни Windows, ни Python.
+# Заголовки C++ читает только компилятор, .lib — только линкер, protoc —
+# инструмент сборки; rapidocr/models дублирует docling_models/RapidOcr.
+DIST_PRUNE_DIRS: tuple[str, ...] = ("torch/include", "pymupdf/mupdf-devel", "rapidocr/models")
+DIST_PRUNE_GLOBS: tuple[str, ...] = ("**/*.lib", "torch/bin/protoc*.exe")
+
 
 def _required_binary(name: str, default_paths: list[Path] | None = None) -> Path:
     found = shutil.which(name)
@@ -114,6 +121,36 @@ def _prune_model_junk(models_dir: Path) -> None:
         shutil.rmtree(models_dir / rel, ignore_errors=True)
 
 
+def _tree_size(path: Path) -> int:
+    """Размер файла или суммарный размер файлов папки в байтах."""
+    if path.is_file():
+        return path.stat().st_size
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+
+
+def _prune_dist(internal_dir: Path) -> int:
+    """Удалить из собранного бандла файлы разработки; вернуть освобождённые байты.
+
+    Отсутствующие пути пропускаются — состав пакетов меняется от версии к версии.
+    """
+    targets = [internal_dir / rel for rel in DIST_PRUNE_DIRS]
+    for pattern in DIST_PRUNE_GLOBS:
+        targets.extend(p for p in internal_dir.glob(pattern) if p.is_file())
+
+    freed = 0
+    for target in targets:
+        if not target.exists():
+            continue
+        size = _tree_size(target)
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+        freed += size
+        print(f"  pruned {target.relative_to(internal_dir)} ({size / 2**20:.1f} MB)")
+    return freed
+
+
 def main() -> None:
     build_dir = Path("build_tools")
     build_dir.mkdir(exist_ok=True)
@@ -172,6 +209,10 @@ def main() -> None:
     ]
 
     subprocess.run(cmd, check=True)
+
+    internal_dir = Path("dist") / "FlagshipConverter" / "_internal"
+    freed = _prune_dist(internal_dir)
+    print(f"Pruned {freed / 2**20:.0f} MB of dev-only files.")
     print("Build complete. See dist/FlagshipConverter.")
 
 

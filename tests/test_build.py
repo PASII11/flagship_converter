@@ -119,3 +119,68 @@ def test_prune_model_junk_keeps_used_models(tmp_path):
 
     assert build._missing_models(tmp_path) == []
     assert onnx_model.exists()
+
+
+def _make_internal(root: Path) -> Path:
+    """Мини-копия dist/FlagshipConverter: _internal с файлами разработки и рантайма."""
+    internal = root / "FlagshipConverter" / "_internal"
+    _touch(root / "FlagshipConverter" / "version.txt")
+    sizes = {
+        # файлы разработки — должны быть удалены
+        "torch/include/ATen/core.h": 10,
+        "torch/lib/torch_cpu.lib": 20,
+        "torch/bin/protoc.exe": 7,
+        "pymupdf/mupdf-devel/include/mupdf.h": 4,
+        "pymupdf/mupdf-devel/lib/mupdfcpp64.lib": 6,
+        "rapidocr/models/ch_PP-OCRv4_det_infer.pth": 8,
+        "numpy/_core/lib/npymath.lib": 9,
+        # рантайм — должно остаться
+        "torch/lib/torch_cpu.dll": 5,
+        "torch/bin/torch_shm_manager.exe": 3,
+        "pymupdf/_mupdf.pyd": 2,
+        "rapidocr/__init__.py": 1,
+        "rapidocr/config.yaml": 1,
+    }
+    for rel, size in sizes.items():
+        _touch(internal / rel, size)
+    return internal
+
+
+def test_prune_dist_removes_dev_only_files(tmp_path):
+    internal = _make_internal(tmp_path)
+
+    freed = build._prune_dist(internal)
+
+    for rel in (
+        "torch/include",
+        "torch/lib/torch_cpu.lib",
+        "torch/bin/protoc.exe",
+        "pymupdf/mupdf-devel",
+        "rapidocr/models",
+        "numpy/_core/lib/npymath.lib",
+    ):
+        assert not (internal / rel).exists(), rel
+    assert freed == 10 + 20 + 7 + 4 + 6 + 8 + 9
+
+
+def test_prune_dist_keeps_runtime_files(tmp_path):
+    internal = _make_internal(tmp_path)
+
+    build._prune_dist(internal)
+
+    for rel in (
+        "torch/lib/torch_cpu.dll",
+        "torch/bin/torch_shm_manager.exe",
+        "pymupdf/_mupdf.pyd",
+        "rapidocr/__init__.py",
+        "rapidocr/config.yaml",
+    ):
+        assert (internal / rel).is_file(), rel
+    assert (internal.parent / "version.txt").is_file()
+
+
+def test_prune_dist_tolerates_missing_paths(tmp_path):
+    internal = tmp_path / "_internal"
+    internal.mkdir()
+
+    assert build._prune_dist(internal) == 0
