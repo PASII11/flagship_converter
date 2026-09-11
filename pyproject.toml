@@ -13,6 +13,7 @@ dependencies = [
     "pyinstaller>=6.19.0",
     "pdf2docx>=0.5.13",
     "pillow-heif>=1.4.0",
+    "onnxruntime>=1.30.0",
 ]
 
 [project.optional-dependencies]

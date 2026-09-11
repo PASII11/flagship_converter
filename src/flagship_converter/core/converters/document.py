@@ -24,6 +24,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 if TYPE_CHECKING:
+    from docling.datamodel.pipeline_options import RapidOcrOptions
     from docling_core.types.doc.document import DoclingDocument
 
 # Порядок ниже намеренный: huggingface_hub читает эти переменные окружения
@@ -43,6 +44,11 @@ from flagship_converter.core.converters.media import get_binary_path, get_wkhtml
 from flagship_converter.core.converters.pdf_docx import (  # noqa: E402
     convert_pdf_to_docx,
     sanitize_for_xml,
+)
+from flagship_converter.core.ocr_models import (  # noqa: E402
+    DEFAULT_OCR_LANGUAGE,
+    OCR_LANGUAGES,
+    RAPIDOCR_DIR,
 )
 
 
@@ -88,6 +94,24 @@ def _docling_artifacts_path() -> Path | None:
     return None
 
 
+def _ocr_options(artifacts_path: Path, language: str = DEFAULT_OCR_LANGUAGE) -> RapidOcrOptions:
+    """OCR для docling: onnxruntime и модель распознавания языка из реестра.
+
+    Классификатор направления строк выключен: на рендере docling он переворачивает
+    длинные строки и они теряются, а перевёрнутые страницы docling не читает всё равно.
+    """
+    from docling.datamodel.pipeline_options import RapidOcrOptions
+
+    lang = OCR_LANGUAGES[language]
+    base = artifacts_path / RAPIDOCR_DIR
+    return RapidOcrOptions(
+        backend="onnxruntime",
+        use_cls=False,
+        rec_model_path=str(base / lang.rec_model.path),
+        rec_keys_path=str(base / lang.rec_keys.path),
+    )
+
+
 def _docling_convert_document(
     input_path: Path, generate_images: bool = False
 ) -> DoclingDocument:
@@ -104,6 +128,7 @@ def _docling_convert_document(
     pipeline_options.accelerator_options = AcceleratorOptions(num_threads=1)
     pipeline_options.artifacts_path = artifacts_path
     pipeline_options.enable_remote_services = False
+    pipeline_options.ocr_options = _ocr_options(artifacts_path)
     if generate_images:
         pipeline_options.generate_picture_images = True
         pipeline_options.images_scale = 2.0

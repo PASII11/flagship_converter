@@ -233,9 +233,7 @@ def test_docling_defaults_match_build_assumptions():
     expected = {f"RapidOcr/{torch_models[key]['path']}" for key in keys}
     assert set(build.DOCLING_MODEL_FILES["rapidocr"]) == expected, hint
 
-    # OcrAutoModel берёт rapidocr+torch, только если нет onnxruntime и easyocr;
-    # иначе docling переключится на движок, модели которого build.py не проверяет.
-    assert importlib.util.find_spec("onnxruntime") is None, hint
-    assert importlib.util.find_spec("easyocr") is None, hint
+    # OCR настроен явно (document._ocr_options) — движок onnxruntime должен быть установлен.
+    assert importlib.util.find_spec("onnxruntime") is not None, hint
     # Ключи манифеста уходят в CLI docling как имена моделей.
     assert set(build.DOCLING_MODEL_FILES) <= {m.value for m in _AvailableModels}, hint
