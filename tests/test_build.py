@@ -216,6 +216,7 @@ def test_verify_bundle_reports_missing_binary(tmp_path):
 
 def test_docling_defaults_match_build_assumptions():
     """Сторож: build.py оставляет только модели, которые docling грузит по умолчанию."""
+    from docling.cli.models import _AvailableModels
     from docling.datamodel.pipeline_options import PdfPipelineOptions, TableFormerMode
     from docling.models.stages.ocr.rapid_ocr_model import RapidOcrModel
 
@@ -231,3 +232,10 @@ def test_docling_defaults_match_build_assumptions():
     keys = ("det_model_path", "cls_model_path", "rec_model_path", "rec_keys_path")
     expected = {f"RapidOcr/{torch_models[key]['path']}" for key in keys}
     assert set(build.DOCLING_MODEL_FILES["rapidocr"]) == expected, hint
+
+    # OcrAutoModel берёт rapidocr+torch, только если нет onnxruntime и easyocr;
+    # иначе docling переключится на движок, модели которого build.py не проверяет.
+    assert importlib.util.find_spec("onnxruntime") is None, hint
+    assert importlib.util.find_spec("easyocr") is None, hint
+    # Ключи манифеста уходят в CLI docling как имена моделей.
+    assert set(build.DOCLING_MODEL_FILES) <= {m.value for m in _AvailableModels}, hint
