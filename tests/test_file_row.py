@@ -305,3 +305,31 @@ def test_custom_size_uses_spinbox(app, tmp_path):
     assert row._size_spin.isVisibleTo(row)
     row._size_spin.setValue(123)
     assert row.job_params["target_size_mb"] == 123
+
+
+def _finish_animation(row: FileRow) -> None:
+    """Довести анимацию панели до конца без ожидания таймера."""
+    row._anim.setCurrentTime(row._anim.totalDuration())
+
+
+def _done_row(tmp_path: Path) -> FileRow:
+    """Раскрытая строка аудиофайла после успешной конвертации."""
+    src = tmp_path / "a.wav"
+    src.write_bytes(b"x")
+    row = FileRow(src)
+    _finish_animation(row)
+    row.set_status(JobStatus.DONE)
+    row.set_output_path(tmp_path / "a.mp3")
+    return row
+
+
+def test_details_fit_content_after_result(app, tmp_path):
+    row = _done_row(tmp_path)
+    assert row._details.maximumHeight() >= row._details.sizeHint().height()
+
+
+def test_collapse_still_hides_details(app, tmp_path):
+    row = _done_row(tmp_path)
+    row.set_expanded(False)
+    _finish_animation(row)
+    assert row._details.maximumHeight() == 0

@@ -53,6 +53,9 @@ CATEGORY_TITLES = {
     "video": "Видео", "doc": "Документ", "unknown": "Неизвестный тип",
 }
 
+# QWIDGETSIZE_MAX: PySide6 не экспортирует эту константу.
+_NO_HEIGHT_LIMIT = 16_777_215
+
 
 def get_category(path: Path) -> str:
     ext = path.suffix.lower()
@@ -321,6 +324,7 @@ class FileRow(QFrame):
         self._anim = QPropertyAnimation(self._details, b"maximumHeight")
         self._anim.setDuration(160)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._anim.finished.connect(self._on_details_anim_finished)
         self._sync_param_visibility(self._format_box.currentText())
 
 
@@ -500,6 +504,11 @@ class FileRow(QFrame):
         self._anim.setStartValue(self._details.height())
         self._anim.setEndValue(target)
         self._anim.start()
+
+    def _on_details_anim_finished(self) -> None:
+        """Потолок высоты нужен только анимации: раскрытая панель растёт вместе с содержимым."""
+        if self._expanded:
+            self._details.setMaximumHeight(_NO_HEIGHT_LIMIT)
 
     def set_progress(self, percent: int) -> None:
         self._progress.setValue(max(0, min(percent, 100)))
