@@ -1,12 +1,22 @@
 """Build the Windows executable with bundled local conversion tools."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
 import shutil
 import subprocess
 import sys
+import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
+
+from flagship_converter.core.ocr_models import (
+    OCR_LANGUAGES,
+    RAPIDOCR_DIR,
+    OcrLanguage,
+    OcrModelFile,
+)
 
 DATA_SEP = ";" if os.name == "nt" else ":"
 
@@ -26,21 +36,22 @@ DOCLING_MODEL_FILES: dict[str, list[str]] = {
         "docling-project--docling-models/model_artifacts/tableformer/accurate/tm_config.json",
     ],
     "rapidocr": [
-        "RapidOcr/torch/PP-OCRv4/det/ch_PP-OCRv4_det_infer.pth",
-        "RapidOcr/torch/PP-OCRv4/cls/ch_ptocr_mobile_v2.0_cls_infer.pth",
-        "RapidOcr/torch/PP-OCRv4/rec/ch_PP-OCRv4_rec_infer.pth",
-        "RapidOcr/paddle/PP-OCRv4/rec/ch_PP-OCRv4_rec_infer/ppocr_keys_v1.txt",
+        "RapidOcr/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_infer.onnx",
+        "RapidOcr/onnx/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_infer.onnx",
     ],
 }
 
 # Модели, которые приложение не загружает: code/formula enrichment и классификация
 # картинок не включаются, таблицы идут в режиме ACCURATE (сторож в tests/test_build.py).
-# onnx-модели RapidOcr остаются намеренно: если в окружении появится onnxruntime,
-# docling сам переключится на onnx-движок.
+# OCR работает через onnxruntime с моделями языков из core/ocr_models.py, поэтому
+# torch-модели RapidOCR и китайская модель распознавания со словарём не нужны.
 UNUSED_MODEL_DIRS: tuple[str, ...] = (
     "docling-project--CodeFormulaV2",
     "docling-project--DocumentFigureClassifier-v2.0",
     "docling-project--docling-models/model_artifacts/tableformer/fast",
+    "RapidOcr/torch",
+    "RapidOcr/onnx/PP-OCRv4/rec",
+    "RapidOcr/paddle/PP-OCRv4",
 )
 
 # Файлы разработки и дубль моделей в собранном бандле (пути относительно
@@ -110,6 +121,49 @@ def _ensure_docling_models(build_dir: Path) -> Path:
     return models_dir
 
 
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _download(url: str, dest: Path) -> None:
+    """Скачать url в dest, перезаписывая файл."""
+    with urllib.request.urlopen(url, timeout=60) as response, dest.open("wb") as fh:
+        shutil.copyfileobj(response, fh)
+
+
+def _ocr_model_files(languages: Mapping[str, OcrLanguage]) -> list[OcrModelFile]:
+    """Все файлы моделей языков OCR: модель распознавания и её словарь."""
+    return [f for lang in languages.values() for f in (lang.rec_model, lang.rec_keys)]
+
+
+def _ensure_ocr_models(
+    models_dir: Path, languages: Mapping[str, OcrLanguage] = OCR_LANGUAGES
+) -> None:
+    """Докачать модели языков OCR из реестра и проверить их SHA-256.
+
+    Файл с неверным хэшем перекачивается; при несовпадении после загрузки сборка
+    падает, а недокачанный .part не остаётся.
+    """
+    for model_file in _ocr_model_files(languages):
+        target = models_dir / RAPIDOCR_DIR / model_file.path
+        if target.is_file() and _sha256(target) == model_file.sha256:
+            continue
+        print(f"  downloading {model_file.path}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".part")
+        try:
+            _download(model_file.url, partial)
+            if _sha256(partial) != model_file.sha256:
+                raise RuntimeError(f"Checksum mismatch for {model_file.url}")
+            partial.replace(target)
+        finally:
+            partial.unlink(missing_ok=True)
+
+
 def _prune_model_junk(models_dir: Path) -> None:
     """Удалить служебный мусор загрузчика HuggingFace и неиспользуемые модели.
 
@@ -161,6 +215,9 @@ def _verify_bundle(internal_dir: Path) -> None:
         for files in DOCLING_MODEL_FILES.values()
         for rel in files
     ]
+    required += [
+        Path("docling_models") / RAPIDOCR_DIR / f.path for f in _ocr_model_files(OCR_LANGUAGES)
+    ]
     required += [Path(name) for name in BUNDLED_BINARIES]
     missing = [str(rel) for rel in required if not (internal_dir / rel).is_file()]
     if missing:
@@ -185,6 +242,7 @@ def main() -> None:
 
     rapid_dir = _package_dir("rapidocr")
     docling_models_dir = _ensure_docling_models(build_dir)
+    _ensure_ocr_models(docling_models_dir)
     _prune_model_junk(docling_models_dir)
 
     cmd = [
