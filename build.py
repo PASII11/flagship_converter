@@ -50,6 +50,9 @@ UNUSED_MODEL_DIRS: tuple[str, ...] = (
 DIST_PRUNE_DIRS: tuple[str, ...] = ("torch/include", "pymupdf/mupdf-devel", "rapidocr/models")
 DIST_PRUNE_GLOBS: tuple[str, ...] = ("**/*.lib", "torch/bin/protoc*.exe")
 
+# Внешние утилиты, которые build.py кладёт в корень _internal.
+BUNDLED_BINARIES: tuple[str, ...] = ("ffmpeg.exe", "wkhtmltopdf.exe")
+
 
 def _required_binary(name: str, default_paths: list[Path] | None = None) -> Path:
     found = shutil.which(name)
@@ -151,6 +154,19 @@ def _prune_dist(internal_dir: Path) -> int:
     return freed
 
 
+def _verify_bundle(internal_dir: Path) -> None:
+    """Упасть, если в бандле нет файлов, без которых конвертация не работает."""
+    required = [
+        Path("docling_models") / rel
+        for files in DOCLING_MODEL_FILES.values()
+        for rel in files
+    ]
+    required += [Path(name) for name in BUNDLED_BINARIES]
+    missing = [str(rel) for rel in required if not (internal_dir / rel).is_file()]
+    if missing:
+        raise RuntimeError("Bundle is missing required files:\n  " + "\n  ".join(missing))
+
+
 def main() -> None:
     build_dir = Path("build_tools")
     build_dir.mkdir(exist_ok=True)
@@ -212,7 +228,9 @@ def main() -> None:
 
     internal_dir = Path("dist") / "FlagshipConverter" / "_internal"
     freed = _prune_dist(internal_dir)
-    print(f"Pruned {freed / 2**20:.0f} MB of dev-only files.")
+    _verify_bundle(internal_dir)
+    bundle_size = _tree_size(internal_dir.parent)
+    print(f"Pruned {freed / 2**20:.0f} MB; bundle size {bundle_size / 2**20:.0f} MB.")
     print("Build complete. See dist/FlagshipConverter.")
 
 

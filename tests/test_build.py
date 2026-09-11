@@ -184,3 +184,31 @@ def test_prune_dist_tolerates_missing_paths(tmp_path):
     internal.mkdir()
 
     assert build._prune_dist(internal) == 0
+
+
+def _make_bundle(internal: Path) -> None:
+    """Полный бандл: все модели в docling_models и бинарники в корне _internal."""
+    _make_models(internal / "docling_models")
+    for name in build.BUNDLED_BINARIES:
+        _touch(internal / name)
+
+
+def test_verify_bundle_accepts_complete_bundle(tmp_path):
+    _make_bundle(tmp_path)
+    build._verify_bundle(tmp_path)
+
+
+def test_verify_bundle_reports_missing_model(tmp_path):
+    _make_bundle(tmp_path)
+    (tmp_path / "docling_models/RapidOcr/torch/PP-OCRv4/det/ch_PP-OCRv4_det_infer.pth").unlink()
+
+    with pytest.raises(RuntimeError, match="ch_PP-OCRv4_det_infer.pth"):
+        build._verify_bundle(tmp_path)
+
+
+def test_verify_bundle_reports_missing_binary(tmp_path):
+    _make_bundle(tmp_path)
+    (tmp_path / "ffmpeg.exe").unlink()
+
+    with pytest.raises(RuntimeError, match="ffmpeg.exe"):
+        build._verify_bundle(tmp_path)
