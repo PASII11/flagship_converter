@@ -80,3 +80,42 @@ def test_ensure_models_downloads_only_missing(tmp_path, monkeypatch):
     assert cmd[start:end] == ["rapidocr"]
     assert cmd[end + 1] == str(models_dir)
     assert kwargs.get("check") is True
+
+
+def _make_unused_models(models_dir: Path) -> None:
+    """Модели и мусор загрузчика, которых в бандле быть не должно."""
+    _touch(models_dir / "docling-project--CodeFormulaV2/model.safetensors")
+    _touch(models_dir / "docling-project--DocumentFigureClassifier-v2.0/model.onnx")
+    _touch(
+        models_dir
+        / "docling-project--docling-models/model_artifacts/tableformer/fast"
+        / "tableformer_fast.safetensors"
+    )
+    _touch(models_dir / "docling-project--docling-layout-heron/.cache/huggingface/x.lock")
+    _touch(models_dir / "RapidOcr/torch/PP-OCRv4/det/partial.pth.incomplete")
+
+
+def test_prune_model_junk_removes_unused_models(tmp_path):
+    _make_models(tmp_path)
+    _make_unused_models(tmp_path)
+
+    build._prune_model_junk(tmp_path)
+
+    assert not (tmp_path / "docling-project--CodeFormulaV2").exists()
+    assert not (tmp_path / "docling-project--DocumentFigureClassifier-v2.0").exists()
+    assert not (
+        tmp_path / "docling-project--docling-models/model_artifacts/tableformer/fast"
+    ).exists()
+    assert list(tmp_path.rglob(".cache")) == []
+    assert list(tmp_path.rglob("*.incomplete")) == []
+
+
+def test_prune_model_junk_keeps_used_models(tmp_path):
+    _make_models(tmp_path)
+    _make_unused_models(tmp_path)
+    onnx_model = _touch(tmp_path / "RapidOcr/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_infer.onnx")
+
+    build._prune_model_junk(tmp_path)
+
+    assert build._missing_models(tmp_path) == []
+    assert onnx_model.exists()

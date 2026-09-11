@@ -33,6 +33,16 @@ DOCLING_MODEL_FILES: dict[str, list[str]] = {
     ],
 }
 
+# Модели, которые приложение не загружает: code/formula enrichment и классификация
+# картинок не включаются, таблицы идут в режиме ACCURATE (сторож в tests/test_build.py).
+# onnx-модели RapidOcr остаются намеренно: если в окружении появится onnxruntime,
+# docling сам переключится на onnx-движок.
+UNUSED_MODEL_DIRS: tuple[str, ...] = (
+    "docling-project--CodeFormulaV2",
+    "docling-project--DocumentFigureClassifier-v2.0",
+    "docling-project--docling-models/model_artifacts/tableformer/fast",
+)
+
 
 def _required_binary(name: str, default_paths: list[Path] | None = None) -> Path:
     found = shutil.which(name)
@@ -94,14 +104,14 @@ def _prune_model_junk(models_dir: Path) -> None:
     """Удалить служебный мусор загрузчика HuggingFace и неиспользуемые модели.
 
     .cache/huggingface хранит блокировки и недокачанные файлы с именами
-    длиннее MAX_PATH — они роняют компиляцию Inno Setup. CodeFormulaV2
-    приложением не используется (code/formula enrichment не включаются).
+    длиннее MAX_PATH — они роняют компиляцию Inno Setup.
     """
     for cache_dir in list(models_dir.rglob(".cache")):
         shutil.rmtree(cache_dir, ignore_errors=True)
     for leftover in list(models_dir.rglob("*.incomplete")):
         leftover.unlink(missing_ok=True)
-    shutil.rmtree(models_dir / "docling-project--CodeFormulaV2", ignore_errors=True)
+    for rel in UNUSED_MODEL_DIRS:
+        shutil.rmtree(models_dir / rel, ignore_errors=True)
 
 
 def main() -> None:
