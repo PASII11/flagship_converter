@@ -88,6 +88,12 @@ _TRANSLATIONS: dict[str, str] = {
     "{n} МБ": "{n} MB",
     "Свой…": "Custom…",
     " МБ": " MB",
+    "Режим": "Mode",
+    "Редактируемый текст": "Editable text",
+    "Точная копия": "Exact copy",
+    "Страницы как картинки: выглядит как PDF, но текст не редактируется": (
+        "Pages as images: looks like the PDF, but the text is not editable"
+    ),
     "Сбросить к пресету": "Reset to preset",
     "Копировать текст ошибки": "Copy error text",
     "Открыть": "Open",

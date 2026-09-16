@@ -333,3 +333,61 @@ def test_collapse_still_hides_details(app, tmp_path):
     row.set_expanded(False)
     _finish_animation(row)
     assert row._details.maximumHeight() == 0
+
+
+def _doc_row(tmp_path: Path, name: str) -> FileRow:
+    src = tmp_path / name
+    src.write_bytes(b"x")
+    return FileRow(src)
+
+
+def test_pdf_mode_visible_only_for_pdf_to_docx(app, tmp_path):
+    pdf_row = _doc_row(tmp_path, "a.pdf")
+    pdf_row.set_target_format("docx")
+    assert pdf_row._pdf_mode.isVisibleTo(pdf_row)
+    assert pdf_row._pdf_mode_label.isVisibleTo(pdf_row)
+    pdf_row.set_target_format("md")
+    assert not pdf_row._pdf_mode.isVisibleTo(pdf_row)
+    assert not pdf_row._pdf_mode_label.isVisibleTo(pdf_row)
+
+    docx_row = _doc_row(tmp_path, "b.docx")
+    for fmt in ("pdf", "docx"):
+        docx_row.set_target_format(fmt)
+        assert not docx_row._pdf_mode.isVisibleTo(docx_row)
+
+
+def test_pdf_mode_defaults_to_editable_and_feeds_job_params(app, tmp_path):
+    row = _doc_row(tmp_path, "a.pdf")
+    row.set_target_format("docx")
+    assert row.job_params["pdf_docx_mode"] == "editable"
+    row._pdf_mode.setCurrentIndex(row._pdf_mode.findData("exact"))
+    assert row.job_params["pdf_docx_mode"] == "exact"
+
+
+def test_pdf_mode_change_does_not_mark_override(app, tmp_path):
+    row = _doc_row(tmp_path, "a.pdf")
+    row.set_target_format("docx")
+    row._pdf_mode.setCurrentIndex(row._pdf_mode.findData("exact"))
+    assert row.is_overridden is False
+
+
+def test_lock_controls_disables_pdf_mode(app, tmp_path):
+    row = _doc_row(tmp_path, "a.pdf")
+    row.lock_controls(True)
+    assert not row._pdf_mode.isEnabled()
+    row.lock_controls(False)
+    assert row._pdf_mode.isEnabled()
+
+
+def test_pdf_mode_retranslates(app, tmp_path):
+    from flagship_converter import i18n
+
+    row = _doc_row(tmp_path, "a.pdf")
+    i18n.set_language("en")
+    row.retranslate()
+    assert row._pdf_mode_label.text() == "Mode"
+    assert row._pdf_mode.itemText(0) == "Editable text"
+    assert row._pdf_mode.itemText(1) == "Exact copy"
+    assert row._pdf_mode.toolTip() == (
+        "Pages as images: looks like the PDF, but the text is not editable"
+    )

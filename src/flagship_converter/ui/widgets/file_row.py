@@ -19,6 +19,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from flagship_converter.core.converters.pdf_docx import (
+    PDF_DOCX_MODE_EDITABLE,
+    PDF_DOCX_MODE_EXACT,
+)
 from flagship_converter.core.converters.video import AUDIO_TARGETS as VIDEO_AUDIO_TARGETS
 from flagship_converter.core.encoders import CODECS, combo_key, resolve_accel
 from flagship_converter.core.models import JobStatus
@@ -277,6 +281,14 @@ class FileRow(QFrame):
         self._size_spin.setValue(25)
         self._size_spin.setSuffix(t(" МБ"))
         self._size_spin.valueChanged.connect(self._mark_override)
+        # Режим PDF → DOCX не входит в пресеты, поэтому не помечает строку «своими настройками».
+        self._pdf_mode_label = QLabel(t("Режим"))
+        self._pdf_mode = QComboBox()
+        self._pdf_mode.addItem(t("Редактируемый текст"), PDF_DOCX_MODE_EDITABLE)
+        self._pdf_mode.addItem(t("Точная копия"), PDF_DOCX_MODE_EXACT)
+        self._pdf_mode.setToolTip(
+            t("Страницы как картинки: выглядит как PDF, но текст не редактируется")
+        )
         for w in (
             self._quality_label, self._quality,
             self._abitrate_label, self._abitrate,
@@ -286,6 +298,7 @@ class FileRow(QFrame):
             self._gif_fps_label, self._gif_fps,
             self._gif_width_label, self._gif_width,
             self._size_label, self._size_box, self._size_spin,
+            self._pdf_mode_label, self._pdf_mode,
         ):
             params.addWidget(w)
         self._reset_btn = QPushButton(t("Сбросить к пресету"))
@@ -358,6 +371,11 @@ class FileRow(QFrame):
         self._gif_fps.setVisible(video_to_gif)
         self._gif_width_label.setVisible(video_to_gif)
         self._gif_width.setVisible(video_to_gif)
+        show_pdf_mode = (
+            self.category == "doc" and self.file_path.suffix.lower() == ".pdf" and fmt == "docx"
+        )
+        self._pdf_mode_label.setVisible(show_pdf_mode)
+        self._pdf_mode.setVisible(show_pdf_mode)
 
     def _on_user_format(self, fmt: str) -> None:
         self._sync_param_visibility(fmt)
@@ -491,6 +509,7 @@ class FileRow(QFrame):
             "gif_fps": int(self._gif_fps.currentText()),
             "gif_width": int(self._gif_width.currentData()),
             "target_size_mb": self.target_size_mb,
+            "pdf_docx_mode": self._pdf_mode.currentData(),
         }
 
     def is_convertible(self) -> bool:
@@ -544,7 +563,7 @@ class FileRow(QFrame):
             self._format_box, self._quality, self._abitrate,
             self._vbitrate, self._codec, self._accel, self._reset_btn,
             self._preset_box, self._gif_fps, self._gif_width,
-            self._size_box, self._size_spin,
+            self._size_box, self._size_spin, self._pdf_mode,
         ):
             w.setEnabled(enabled)
         self._remove_btn.setEnabled(not locked)
@@ -580,6 +599,12 @@ class FileRow(QFrame):
                 )
             self._size_box.setItemText(self._size_box.findData(-1), t("Свой…"))
             self._size_spin.setSuffix(t(" МБ"))
+            self._pdf_mode_label.setText(t("Режим"))
+            self._pdf_mode.setItemText(0, t("Редактируемый текст"))
+            self._pdf_mode.setItemText(1, t("Точная копия"))
+            self._pdf_mode.setToolTip(
+                t("Страницы как картинки: выглядит как PDF, но текст не редактируется")
+            )
             for i, codec_id in enumerate(VIDEO_CODEC_IDS):
                 self._codec.setItemText(i, t(VIDEO_CODEC_LABELS[codec_id]))
             self._rebuild_accel_items()
@@ -616,14 +641,14 @@ class FileRow(QFrame):
         self._preset_label.setStyleSheet(theme.text_style(p.text_secondary, 12, 400))
         for w in (
             self._quality, self._abitrate, self._vbitrate, self._codec, self._accel,
-            self._gif_fps, self._gif_width, self._size_box, self._size_spin,
+            self._gif_fps, self._gif_width, self._size_box, self._size_spin, self._pdf_mode,
         ):
             w.setStyleSheet(theme.input_qss(p))
         for lbl in (
             self._quality_label, self._abitrate_label,
             self._vbitrate_label, self._codec_label, self._accel_label,
             self._gif_fps_label, self._gif_width_label,
-            self._size_label,
+            self._size_label, self._pdf_mode_label,
         ):
             lbl.setStyleSheet(theme.text_style(p.text_secondary, 12, 400))
         self._error_label.setStyleSheet(theme.text_style(p.error, 12, 400))

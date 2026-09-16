@@ -53,3 +53,15 @@ def test_accel_keys_translated():
     for key in ("Ускорение", "Процессор", "Ускорение по умолчанию"):
         assert key in _TRANSLATIONS and _TRANSLATIONS[key]
     assert "Авто (CPU x264)" not in _TRANSLATIONS
+
+
+def test_pdf_docx_mode_keys_translated():
+    from flagship_converter.i18n import _TRANSLATIONS
+
+    for key in (
+        "Режим",
+        "Редактируемый текст",
+        "Точная копия",
+        "Страницы как картинки: выглядит как PDF, но текст не редактируется",
+    ):
+        assert key in _TRANSLATIONS and _TRANSLATIONS[key]
