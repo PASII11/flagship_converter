@@ -42,6 +42,8 @@ import huggingface_hub.file_download as _hf_fd  # noqa: E402, I001
 from flagship_converter.core.converters.base import safe_output_path  # noqa: E402
 from flagship_converter.core.converters.media import get_binary_path, get_wkhtmltopdf_path  # noqa: E402
 from flagship_converter.core.converters.pdf_docx import (  # noqa: E402
+    PDF_DOCX_MODE_EXACT,
+    convert_pdf_pages_to_docx,
     convert_pdf_to_docx,
     sanitize_for_xml,
 )
@@ -475,6 +477,11 @@ class DocConverter:
             return
 
         if input_path.suffix.lower() == ".pdf" and target_ext == "docx":
+            if params.get("pdf_docx_mode") == PDF_DOCX_MODE_EXACT:
+                convert_pdf_pages_to_docx(
+                    input_path, output_path, cancel_cb=cancel_cb, progress_cb=progress_cb
+                )
+                return
             docling_factory = None
             if _docling_artifacts_path() is not None:
 
