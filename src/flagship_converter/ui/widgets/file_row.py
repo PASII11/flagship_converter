@@ -289,6 +289,7 @@ class FileRow(QFrame):
         self._pdf_mode.setToolTip(
             t("Страницы как картинки: выглядит как PDF, но текст не редактируется")
         )
+        self._pdf_mode.currentIndexChanged.connect(self._on_pdf_mode_changed)
         for w in (
             self._quality_label, self._quality,
             self._abitrate_label, self._abitrate,
@@ -384,6 +385,14 @@ class FileRow(QFrame):
             if self._status == JobStatus.DONE:
                 self.set_progress(0)
                 self.set_status(JobStatus.PENDING)
+        self.format_changed.emit(self.category)
+
+    def _on_pdf_mode_changed(self, _index: int) -> None:
+        """Режим не входит в пресеты, но готовую строку возвращает в очередь."""
+        if self._applying or self._status != JobStatus.DONE:
+            return
+        self.set_progress(0)
+        self.set_status(JobStatus.PENDING)
         self.format_changed.emit(self.category)
 
     def _mark_override(self, *_args: object) -> None:

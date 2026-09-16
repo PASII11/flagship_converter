@@ -391,3 +391,27 @@ def test_pdf_mode_retranslates(app, tmp_path):
     assert row._pdf_mode.toolTip() == (
         "Pages as images: looks like the PDF, but the text is not editable"
     )
+
+
+def test_pdf_mode_change_requeues_done_row(app, tmp_path):
+    row = _doc_row(tmp_path, "a.pdf")
+    row.set_target_format("docx")
+    row.set_progress(100)
+    row.set_status(JobStatus.DONE)
+    emitted: list[str] = []
+    row.format_changed.connect(emitted.append)
+
+    row._pdf_mode.setCurrentIndex(row._pdf_mode.findData("exact"))
+
+    assert row.status == JobStatus.PENDING
+    assert row.is_overridden is False
+    assert emitted == ["doc"]
+
+
+def test_pdf_mode_survives_format_switch(app, tmp_path):
+    row = _doc_row(tmp_path, "a.pdf")
+    row.set_target_format("docx")
+    row._pdf_mode.setCurrentIndex(row._pdf_mode.findData("exact"))
+    row.set_target_format("md")
+    row.set_target_format("docx")
+    assert row.job_params["pdf_docx_mode"] == "exact"
