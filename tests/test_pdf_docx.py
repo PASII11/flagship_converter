@@ -306,3 +306,126 @@ def test_doc_converter_pdf_to_docx_integration(tmp_path: Path) -> None:
     assert "digital document" in text
     media = [n for n in zipfile.ZipFile(out).namelist() if n.startswith("word/media/")]
     assert media, "image from the PDF must be embedded in the DOCX"
+
+
+_ZERO_MARGIN_NAMES = (
+    "top_margin",
+    "bottom_margin",
+    "left_margin",
+    "right_margin",
+    "header_distance",
+    "footer_distance",
+    "gutter",
+)
+
+
+def _make_blank_pdf(path: Path, sizes: list[tuple[float, float]], rotation: int = 0) -> None:
+    """PDF с пустыми страницами заданных размеров (pt)."""
+    import pypdfium2 as pdfium
+
+    pdf = pdfium.PdfDocument.new()
+    for width, height in sizes:
+        page = pdf.new_page(width, height)
+        if rotation:
+            page.set_rotation(rotation)
+        page.close()
+    pdf.save(str(path))
+    pdf.close()
+
+
+def _read_docx(path: Path):
+    from docx import Document
+
+    return Document(str(path))
+
+
+def test_exact_copy_makes_one_page_sized_section_per_page(tmp_path):
+    from flagship_converter.core.converters.pdf_docx import convert_pdf_pages_to_docx
+
+    sizes = [(595, 842), (842, 595)]
+    src = tmp_path / "in.pdf"
+    _make_blank_pdf(src, sizes)
+    out = tmp_path / "out.docx"
+
+    convert_pdf_pages_to_docx(src, out, cancel_cb=lambda: False)
+
+    doc = _read_docx(out)
+    assert len(doc.sections) == 2
+    assert len(doc.inline_shapes) == 2
+    for section, shape, (width, height) in zip(
+        doc.sections, doc.inline_shapes, sizes, strict=True
+    ):
+        assert section.page_width.pt == pytest.approx(width, abs=1)
+        assert section.page_height.pt == pytest.approx(height, abs=1)
+        for name in _ZERO_MARGIN_NAMES:
+            assert getattr(section, name) == 0, name
+        assert shape.width.pt == pytest.approx(width, abs=1)
+        assert shape.height.pt == pytest.approx(height, abs=1)
+
+
+def test_exact_copy_scales_page_down_to_word_limit(tmp_path):
+    from flagship_converter.core.converters.pdf_docx import convert_pdf_pages_to_docx
+
+    src = tmp_path / "in.pdf"
+    _make_blank_pdf(src, [(600, 3000)])
+    out = tmp_path / "out.docx"
+
+    convert_pdf_pages_to_docx(src, out, cancel_cb=lambda: False)
+
+    section = _read_docx(out).sections[0]
+    assert section.page_width.pt == pytest.approx(316.8, abs=1)
+    assert section.page_height.pt == pytest.approx(1584, abs=1)
+
+
+def test_exact_copy_follows_page_rotation(tmp_path):
+    from flagship_converter.core.converters.pdf_docx import convert_pdf_pages_to_docx
+
+    src = tmp_path / "in.pdf"
+    _make_blank_pdf(src, [(595, 842)], rotation=90)
+    out = tmp_path / "out.docx"
+
+    convert_pdf_pages_to_docx(src, out, cancel_cb=lambda: False)
+
+    section = _read_docx(out).sections[0]
+    assert section.page_width.pt == pytest.approx(842, abs=1)
+    assert section.page_height.pt == pytest.approx(595, abs=1)
+
+
+def test_exact_copy_cancel_before_start_writes_nothing(tmp_path):
+    from flagship_converter.core.converters.pdf_docx import convert_pdf_pages_to_docx
+
+    src = tmp_path / "in.pdf"
+    _make_blank_pdf(src, [(595, 842)])
+    out = tmp_path / "out.docx"
+
+    convert_pdf_pages_to_docx(src, out, cancel_cb=lambda: True)
+
+    assert not out.exists()
+
+
+def test_exact_copy_cancel_after_first_page_writes_nothing(tmp_path):
+    from flagship_converter.core.converters.pdf_docx import convert_pdf_pages_to_docx
+
+    src = tmp_path / "in.pdf"
+    _make_blank_pdf(src, [(595, 842), (595, 842)])
+    out = tmp_path / "out.docx"
+    answers = iter([False, True])
+
+    convert_pdf_pages_to_docx(src, out, cancel_cb=lambda: next(answers))
+
+    assert not out.exists()
+
+
+def test_exact_copy_progress_grows_to_100(tmp_path):
+    from flagship_converter.core.converters.pdf_docx import convert_pdf_pages_to_docx
+
+    src = tmp_path / "in.pdf"
+    _make_blank_pdf(src, [(595, 842)] * 3)
+    values: list[int] = []
+
+    convert_pdf_pages_to_docx(
+        src, tmp_path / "out.docx", cancel_cb=lambda: False, progress_cb=values.append
+    )
+
+    assert values == sorted(values)
+    assert values[-1] == 100

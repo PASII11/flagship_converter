@@ -10,12 +10,31 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from docx import Document
-from docx.shared import Inches
+from docx.enum.section import WD_SECTION
+from docx.shared import Emu, Inches, Pt
 
 if TYPE_CHECKING:
     from docling_core.types.doc.document import DoclingDocument
 
 logger = logging.getLogger(__name__)
+
+# Режимы PDF → DOCX: нынешняя цепочка с редактируемым текстом и «точная копия» —
+# страницы картинками во весь лист.
+PDF_DOCX_MODE_EDITABLE = "editable"
+PDF_DOCX_MODE_EXACT = "exact"
+
+_EXACT_COPY_DPI = 200
+_EXACT_COPY_JPEG_QUALITY = 90
+_WORD_MAX_PAGE_PT = 1584.0  # 22 дюйма — предел размера листа в Word
+_ZERO_MARGINS = (
+    "top_margin",
+    "bottom_margin",
+    "left_margin",
+    "right_margin",
+    "header_distance",
+    "footer_distance",
+    "gutter",
+)
 
 _XML_INCOMPATIBLE = re.compile(
     "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f"
@@ -252,6 +271,64 @@ def convert_pdf_to_docx(
     doc = Document()
     for paragraph in paragraphs:
         doc.add_paragraph(sanitize_for_xml(paragraph))
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(str(output_path))
+    if progress_cb:
+        progress_cb(100)
+
+
+def _fit_word_page(width_pt: float, height_pt: float) -> tuple[float, float]:
+    """Уменьшить лист до предела Word, сохранив пропорции."""
+    factor = min(1.0, _WORD_MAX_PAGE_PT / width_pt, _WORD_MAX_PAGE_PT / height_pt)
+    return width_pt * factor, height_pt * factor
+
+
+def convert_pdf_pages_to_docx(
+    input_path: Path,
+    output_path: Path,
+    cancel_cb: Callable[[], bool],
+    progress_cb: Callable[[int], None] | None = None,
+) -> None:
+    """«Точная копия»: каждая страница PDF — картинка во весь лист DOCX.
+
+    Вид совпадает с PDF (в том числе у PDF со скрытым слоем под картинкой),
+    но текст не редактируется. Размер листа берётся из отрендеренной картинки,
+    поэтому поворот страницы учитывается сам.
+    """
+    import pypdfium2 as pdfium
+
+    doc = Document()
+    pdf = pdfium.PdfDocument(str(input_path))
+    try:
+        page_count = len(pdf)
+        for index in range(page_count):
+            if cancel_cb():
+                return
+            page = pdf[index]
+            try:
+                image = page.render(scale=_EXACT_COPY_DPI / 72).to_pil().convert("RGB")
+            finally:
+                page.close()
+            buffer = io.BytesIO()
+            image.save(buffer, format="JPEG", quality=_EXACT_COPY_JPEG_QUALITY)
+            buffer.seek(0)
+            width_pt, height_pt = _fit_word_page(
+                image.width * 72 / _EXACT_COPY_DPI, image.height * 72 / _EXACT_COPY_DPI
+            )
+            section = doc.sections[0] if index == 0 else doc.add_section(WD_SECTION.NEW_PAGE)
+            section.page_width = Pt(width_pt)
+            section.page_height = Pt(height_pt)
+            for name in _ZERO_MARGINS:
+                setattr(section, name, Emu(0))
+            paragraph = doc.add_paragraph()
+            paragraph.paragraph_format.space_before = Pt(0)
+            paragraph.paragraph_format.space_after = Pt(0)
+            paragraph.add_run().add_picture(buffer, width=Pt(width_pt), height=Pt(height_pt))
+            if progress_cb:
+                progress_cb(10 + 85 * (index + 1) // page_count)
+    finally:
+        pdf.close()
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(output_path))
     if progress_cb:
