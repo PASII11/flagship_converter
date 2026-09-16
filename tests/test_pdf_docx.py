@@ -427,5 +427,48 @@ def test_exact_copy_progress_grows_to_100(tmp_path):
         src, tmp_path / "out.docx", cancel_cb=lambda: False, progress_cb=values.append
     )
 
-    assert values == sorted(values)
-    assert values[-1] == 100
+    assert values == [38, 66, 95, 100]
+
+
+def test_exact_copy_keeps_exact_pdf_page_size(tmp_path):
+    from flagship_converter.core.converters.pdf_docx import convert_pdf_pages_to_docx
+
+    src = tmp_path / "in.pdf"
+    _make_blank_pdf(src, [(595.3, 841.9)])
+    out = tmp_path / "out.docx"
+
+    convert_pdf_pages_to_docx(src, out, cancel_cb=lambda: False)
+
+    doc = _read_docx(out)
+    section, shape = doc.sections[0], doc.inline_shapes[0]
+    assert section.page_width.pt == pytest.approx(595.3, abs=0.05)
+    assert section.page_height.pt == pytest.approx(841.9, abs=0.05)
+    assert shape.width.pt == pytest.approx(595.3, abs=0.05)
+    assert shape.height.pt == pytest.approx(841.9, abs=0.05)
+
+
+def test_exact_copy_renders_oversized_page_at_fitted_resolution(tmp_path):
+    from flagship_converter.core.converters.pdf_docx import convert_pdf_pages_to_docx
+
+    src = tmp_path / "in.pdf"
+    _make_blank_pdf(src, [(600, 3000)])
+    out = tmp_path / "out.docx"
+
+    convert_pdf_pages_to_docx(src, out, cancel_cb=lambda: False)
+
+    with zipfile.ZipFile(out) as archive:
+        name = next(n for n in archive.namelist() if n.startswith("word/media/"))
+        with Image.open(io.BytesIO(archive.read(name))) as image:
+            assert 4399 <= image.height <= 4401
+
+
+def test_doc_converter_exact_mode_integration(tmp_path):
+    from flagship_converter.core.converters.document import DocConverter
+
+    src = tmp_path / "in.pdf"
+    _make_blank_pdf(src, [(595, 842)] * 2)
+    out = tmp_path / "out.docx"
+
+    DocConverter().convert(src, out, {"pdf_docx_mode": "exact"}, cancel_cb=lambda: False)
+
+    assert len(_read_docx(out).inline_shapes) == 2

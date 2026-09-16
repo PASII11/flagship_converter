@@ -277,10 +277,9 @@ def convert_pdf_to_docx(
         progress_cb(100)
 
 
-def _fit_word_page(width_pt: float, height_pt: float) -> tuple[float, float]:
-    """Уменьшить лист до предела Word, сохранив пропорции."""
-    factor = min(1.0, _WORD_MAX_PAGE_PT / width_pt, _WORD_MAX_PAGE_PT / height_pt)
-    return width_pt * factor, height_pt * factor
+def _word_page_factor(width_pt: float, height_pt: float) -> float:
+    """Во сколько раз уменьшить лист, чтобы он уложился в предел Word (≤ 1)."""
+    return min(1.0, _WORD_MAX_PAGE_PT / width_pt, _WORD_MAX_PAGE_PT / height_pt)
 
 
 def convert_pdf_pages_to_docx(
@@ -292,8 +291,8 @@ def convert_pdf_pages_to_docx(
     """«Точная копия»: каждая страница PDF — картинка во весь лист DOCX.
 
     Вид совпадает с PDF (в том числе у PDF со скрытым слоем под картинкой),
-    но текст не редактируется. Размер листа берётся из отрендеренной картинки,
-    поэтому поворот страницы учитывается сам.
+    но текст не редактируется. Размер листа — размер страницы PDF с учётом поворота;
+    страницы больше предела Word уменьшаются до рендера.
     """
     import pypdfium2 as pdfium
 
@@ -306,15 +305,16 @@ def convert_pdf_pages_to_docx(
                 return
             page = pdf[index]
             try:
-                image = page.render(scale=_EXACT_COPY_DPI / 72).to_pil().convert("RGB")
+                page_width, page_height = page.get_size()
+                factor = _word_page_factor(page_width, page_height)
+                scale = _EXACT_COPY_DPI / 72 * factor
+                image = page.render(scale=scale).to_pil().convert("RGB")
             finally:
                 page.close()
+            width_pt, height_pt = page_width * factor, page_height * factor
             buffer = io.BytesIO()
             image.save(buffer, format="JPEG", quality=_EXACT_COPY_JPEG_QUALITY)
             buffer.seek(0)
-            width_pt, height_pt = _fit_word_page(
-                image.width * 72 / _EXACT_COPY_DPI, image.height * 72 / _EXACT_COPY_DPI
-            )
             section = doc.sections[0] if index == 0 else doc.add_section(WD_SECTION.NEW_PAGE)
             section.page_width = Pt(width_pt)
             section.page_height = Pt(height_pt)
