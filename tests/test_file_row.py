@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from flagship_converter.core.models import JobStatus
@@ -269,6 +270,33 @@ def test_retranslate_keeps_rel_prefix(app, tmp_path):
     assert row._meta.text().startswith("photos · Image")
 
 
+def _named_row(tmp_path: Path, stem: str) -> FileRow:
+    src = tmp_path / f"{stem}.jpg"
+    src.write_bytes(b"x")
+    return FileRow(src)
+
+
+def test_long_name_does_not_widen_row(app, tmp_path):
+    long_row = _named_row(tmp_path, "имя_файла_" * 9)
+    longer_row = _named_row(tmp_path, "имя_файла_" * 15)
+    assert longer_row.minimumSizeHint().width() == long_row.minimumSizeHint().width()
+
+
+def test_long_name_keeps_full_text(app, tmp_path):
+    row = _named_row(tmp_path, "имя_файла_" * 15)
+    assert row._name.text() == row.file_path.name
+    assert row._name.toolTip() == str(row.file_path)
+
+
+def test_long_rel_subdir_does_not_widen_row(app, tmp_path):
+    f = tmp_path / "a.jpg"
+    f.write_bytes(b"x")
+    row = FileRow(f, rel_subdir=Path("папка_" * 15))
+    deeper_row = FileRow(f, rel_subdir=Path("папка_" * 30))
+    assert deeper_row.minimumSizeHint().width() == row.minimumSizeHint().width()
+    assert deeper_row._meta.toolTip() == deeper_row._meta.text()
+
+
 def test_heic_and_avif_are_image_category():
     assert get_category(Path("x.heic")) == "image"
     assert get_category(Path("x.heif")) == "image"
@@ -326,6 +354,19 @@ def _done_row(tmp_path: Path) -> FileRow:
 def test_details_fit_content_after_result(app, tmp_path):
     row = _done_row(tmp_path)
     assert row._details.maximumHeight() >= row._details.sizeHint().height()
+
+
+def test_long_output_path_does_not_widen_row(app, tmp_path):
+    row = _done_row(tmp_path)
+    # Скрытая панель не учитывает подпись результата; показываем строку без окна на экране.
+    row.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    row.show()
+    row.set_output_path(tmp_path / ("результат_" * 15 + ".mp3"))
+    app.processEvents()
+    width = row.minimumSizeHint().width()
+    row.set_output_path(tmp_path / ("результат_" * 30 + ".mp3"))
+    app.processEvents()
+    assert row.minimumSizeHint().width() == width
 
 
 def test_collapse_still_hides_details(app, tmp_path):

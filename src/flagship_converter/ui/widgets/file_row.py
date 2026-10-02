@@ -4,8 +4,8 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -91,6 +91,30 @@ def _category_color(category: str, p: theme.Palette) -> str:
     }.get(category, p.text_muted)
 
 
+class _ElidedLabel(QLabel):
+    """Однострочная подпись: длинный текст сокращается многоточием посередине,
+    а не раздвигает строку."""
+
+    def __init__(self, text: str = "", min_width_cap: int = 0) -> None:
+        super().__init__(text)
+        self._min_width_cap = min_width_cap
+
+    def minimumSizeHint(self) -> QSize:
+        hint = super().minimumSizeHint()
+        return QSize(min(hint.width(), self._min_width_cap), hint.height())
+
+    def paintEvent(self, _event: QPaintEvent) -> None:
+        rect = self.contentsRect()
+        text = self.fontMetrics().elidedText(
+            self.text(), Qt.TextElideMode.ElideMiddle, rect.width()
+        )
+        painter = QPainter(self)
+        self.style().drawItemText(
+            painter, rect, int(self.alignment().value), self.palette(),
+            self.isEnabled(), text, self.foregroundRole(),
+        )
+
+
 class FileRow(QFrame):
     remove_requested = Signal(str)
     format_changed = Signal(str)
@@ -157,7 +181,7 @@ class FileRow(QFrame):
         self._dot = QLabel()
         self._dot.setFixedSize(10, 10)
 
-        self._name = QLabel(self.file_path.name)
+        self._name = _ElidedLabel(self.file_path.name, min_width_cap=120)
         self._name.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
         )
@@ -167,7 +191,9 @@ class FileRow(QFrame):
         except OSError:
             size = "—"
         self._size_text = size
-        self._meta = QLabel(self._meta_text())
+        # Обычная мета короче потолка и не сжимается; длинная подпапка сокращается.
+        self._meta = _ElidedLabel(self._meta_text(), min_width_cap=160)
+        self._meta.setToolTip(self._meta.text())
 
         self._format_box = QComboBox()
         self._format_box.addItems(OUTPUT_FORMATS.get(self.category, []))
@@ -321,7 +347,7 @@ class FileRow(QFrame):
 
         result = QHBoxLayout()
         result.setSpacing(theme.SPACING["sm"])
-        self._result_label = QLabel()
+        self._result_label = _ElidedLabel()
         self._result_label.setVisible(False)
         self._open_btn = QPushButton(t("Открыть"))
         self._open_btn.setVisible(False)
@@ -589,6 +615,7 @@ class FileRow(QFrame):
         self._applying = True
         try:
             self._meta.setText(self._meta_text())
+            self._meta.setToolTip(self._meta.text())
             self._remove_btn.setToolTip(t("Убрать файл из очереди"))
             self._preset_label.setText(t("Пресет"))
             self._preset_box.setItemText(0, t("Свои настройки"))
