@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from flagship_converter.core.encoders import combo_key, resolve_accel
+from flagship_converter.core.fit import AUTO_FORMAT, format_size
 from flagship_converter.i18n import t
 from flagship_converter.ui import theme
 from flagship_converter.ui.encoder_registry import EncoderRegistry
@@ -31,6 +33,14 @@ from flagship_converter.ui.video_codecs import (
     VIDEO_CODEC_LABELS,
 )
 from flagship_converter.ui.widgets.file_row import OUTPUT_FORMATS
+from flagship_converter.ui.widgets.size_input import (
+    CUSTOM_SIZE,
+    INVALID_SIZE_MESSAGE,
+    fill_size_options,
+    set_size_selection,
+    size_selection,
+    translate_size_options,
+)
 
 _CATEGORIES = ("image", "audio", "video", "doc")
 _CATEGORY_LABELS = {
@@ -44,7 +54,8 @@ _NO_FORMAT = "—"
 
 def _summary(preset: Preset) -> str:
     parts = [
-        preset.formats[c] for c in _CATEGORIES if preset.formats.get(c)
+        t("Авто") if preset.formats[c] == AUTO_FORMAT else preset.formats[c]
+        for c in _CATEGORIES if preset.formats.get(c)
     ]
     if preset.formats.get("image"):
         parts.append(t("качество {q}").format(q=preset.image_quality))
@@ -52,6 +63,8 @@ def _summary(preset: Preset) -> str:
         parts.append(preset.audio_bitrate)
     if preset.formats.get("video"):
         parts.append(preset.video_bitrate)
+    if preset.target_size_bytes:
+        parts.append(t("до {size}").format(size=format_size(preset.target_size_bytes)))
     return " · ".join(parts) if parts else t("пустой пресет")
 
 
@@ -120,7 +133,7 @@ class PresetsPage(QWidget):
         self._cat_box.currentIndexChanged.connect(self._on_editor_category)
         self._fmt_label = QLabel(t("Формат"))
         self._fmt_box = QComboBox()
-        self._fmt_box.currentTextChanged.connect(self._on_editor_format)
+        self._fmt_box.currentIndexChanged.connect(self._on_editor_format)
         type_row.addWidget(self._cat_label)
         type_row.addWidget(self._cat_box)
         type_row.addWidget(self._fmt_label)
@@ -150,6 +163,15 @@ class PresetsPage(QWidget):
         self._codec.currentIndexChanged.connect(self._rebuild_accel_items)
         self._accel_label = QLabel(t("Ускорение"))
         self._accel = QComboBox()
+        self._size_label = QLabel(t("Размер"))
+        self._size_box = QComboBox()
+        fill_size_options(self._size_box)
+        self._size_edit = QLineEdit()
+        self._size_edit.setFixedWidth(105)
+        self._size_edit.setMaxLength(64)
+        self._size_edit.setPlaceholderText(t("напр. 500 КБ"))
+        self._size_edit.setAccessibleName(t("Размер"))
+        self._size_box.setAccessibleName(t("Размер"))
         for w in (
             self._quality_label, self._quality,
             self._abitrate_label, self._abitrate,
@@ -160,6 +182,15 @@ class PresetsPage(QWidget):
             params_row.addWidget(w)
         params_row.addStretch()
         e.addLayout(params_row)
+        size_row = QHBoxLayout()
+        size_row.addWidget(self._size_label)
+        size_row.addWidget(self._size_box)
+        size_row.addWidget(self._size_edit)
+        size_row.addStretch()
+        e.addLayout(size_row)
+        self._size_box.currentIndexChanged.connect(self._on_size_changed)
+        self._size_edit.textChanged.connect(self._on_size_changed)
+        self._size_edit.hide()
 
         buttons = QHBoxLayout()
         self._save_btn = QPushButton(t("Сохранить"))
@@ -231,33 +262,49 @@ class PresetsPage(QWidget):
         category = str(self._cat_box.currentData() or "image")
         self._fmt_box.blockSignals(True)
         self._fmt_box.clear()
-        self._fmt_box.addItem(_NO_FORMAT)
-        self._fmt_box.addItems(OUTPUT_FORMATS[category])
-        self._fmt_box.setCurrentText(
-            self._editor_formats.get(category, _NO_FORMAT)
-        )
+        self._fmt_box.addItem(_NO_FORMAT, "")
+        limit = size_selection(self._size_box, self._size_edit)
+        if limit or self._editor_formats.get(category) == AUTO_FORMAT:
+            self._fmt_box.addItem(t("Авто"), AUTO_FORMAT)
+        for ext in OUTPUT_FORMATS[category]:
+            self._fmt_box.addItem(ext, ext)
+        index = self._fmt_box.findData(self._editor_formats.get(category, ""))
+        self._fmt_box.setCurrentIndex(max(0, index))
         self._fmt_box.blockSignals(False)
         self._sync_editor_params()
 
-    def _on_editor_format(self, fmt: str) -> None:
+    def _on_editor_format(self, _index: int) -> None:
         category = str(self._cat_box.currentData() or "")
+        fmt = self._fmt_box.currentData()
         if not category:
             return
-        if fmt and fmt != _NO_FORMAT:
+        if fmt:
             self._editor_formats[category] = fmt
         else:
             self._editor_formats.pop(category, None)
         self._sync_editor_params()
 
+    def _on_size_changed(self, *_args: object) -> None:
+        self._size_edit.setVisible(self._size_box.currentData() == CUSTOM_SIZE)
+        if size_selection(self._size_box, self._size_edit) == 0:
+            self._editor_formats = {
+                category: ext
+                for category, ext in self._editor_formats.items()
+                if ext != AUTO_FORMAT
+            }
+        self._on_editor_category(self._cat_box.currentIndex())
+
     def _sync_editor_params(self) -> None:
         category = str(self._cat_box.currentData() or "")
         enabled = category in self._editor_formats
+        limit = bool(size_selection(self._size_box, self._size_edit))
         for w in (self._quality_label, self._quality):
-            w.setVisible(enabled and category == "image")
+            w.setVisible(enabled and category == "image" and not limit)
         for w in (self._abitrate_label, self._abitrate):
-            w.setVisible(enabled and category == "audio")
+            w.setVisible(enabled and category == "audio" and not limit)
+        for w in (self._vbitrate_label, self._vbitrate):
+            w.setVisible(enabled and category == "video" and not limit)
         for w in (
-            self._vbitrate_label, self._vbitrate,
             self._codec_label, self._codec,
             self._accel_label, self._accel,
         ):
@@ -285,6 +332,7 @@ class PresetsPage(QWidget):
         self._editing_id = None
         self._name_edit.setText("")
         self._editor_formats = {}
+        set_size_selection(self._size_box, self._size_edit, 0)
         self._quality.setValue(85)
         self._abitrate.setCurrentText("192k")
         self._vbitrate.setCurrentText("2.5M")
@@ -304,6 +352,7 @@ class PresetsPage(QWidget):
         self._editor_formats = {
             c: f for c, f in preset.formats.items() if f
         }
+        set_size_selection(self._size_box, self._size_edit, preset.target_size_bytes)
         self._quality.setValue(preset.image_quality)
         self._abitrate.setCurrentText(preset.audio_bitrate)
         self._vbitrate.setCurrentText(preset.video_bitrate)
@@ -318,6 +367,10 @@ class PresetsPage(QWidget):
         self._editor.setVisible(True)
 
     def _save_editor(self) -> None:
+        limit = size_selection(self._size_box, self._size_edit)
+        if limit is None:
+            QMessageBox.warning(self, t("Размер"), t(INVALID_SIZE_MESSAGE))
+            return
         name = self._name_edit.text().strip() or t("Без названия")
         preset = Preset(
             id=self._editing_id or str(uuid.uuid4()),
@@ -329,6 +382,7 @@ class PresetsPage(QWidget):
             video_bitrate=self._vbitrate.currentText(),
             video_codec=self._codec.currentData(),
             video_accel=self._accel.currentData(),
+            target_size_bytes=limit,
         )
         if self._editing_id:
             self._store.update(preset)
@@ -345,6 +399,12 @@ class PresetsPage(QWidget):
             self._cat_box.setItemText(i, t(_CATEGORY_LABELS[category]))
         self._cat_label.setText(t("Тип файлов"))
         self._fmt_label.setText(t("Формат"))
+        self._size_label.setText(t("Размер"))
+        self._size_box.setAccessibleName(t("Размер"))
+        self._size_edit.setAccessibleName(t("Размер"))
+        self._size_edit.setPlaceholderText(t("напр. 500 КБ"))
+        translate_size_options(self._size_box)
+        self._on_editor_category(self._cat_box.currentIndex())
         self._quality_label.setText(t("Качество"))
         self._abitrate_label.setText(t("Битрейт аудио"))
         self._vbitrate_label.setText(t("Битрейт видео"))
@@ -381,12 +441,12 @@ class PresetsPage(QWidget):
         self._editor.setStyleSheet(theme.panel_qss("PresetEditor", p))
         self._name_edit.setStyleSheet(theme.input_qss(p))
         for w in (
-            self._cat_box, self._fmt_box,
+            self._cat_box, self._fmt_box, self._size_box, self._size_edit,
             self._quality, self._abitrate, self._vbitrate, self._codec, self._accel,
         ):
             w.setStyleSheet(theme.input_qss(p))
         for lbl in (
-            self._cat_label, self._fmt_label, self._quality_label,
+            self._cat_label, self._fmt_label, self._size_label, self._quality_label,
             self._abitrate_label, self._vbitrate_label, self._codec_label,
             self._accel_label,
         ):

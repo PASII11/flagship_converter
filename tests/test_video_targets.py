@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from flagship_converter.core.converters import video as video_mod
+from flagship_converter.core.converters.media import MediaInfo
 from flagship_converter.core.converters.video import AUDIO_TARGETS, VideoConverter
 
 
@@ -14,6 +15,7 @@ def ffmpeg_calls(monkeypatch):
 
     def fake_run(cmd, cancel_cb, progress_cb=None):
         calls.append(list(cmd))
+        Path(cmd[-1]).write_bytes(b"sample")
         if progress_cb:
             progress_cb(100)
 
@@ -128,20 +130,20 @@ def test_gif_palette_removed_on_error(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def fixed_duration(monkeypatch):
-    monkeypatch.setattr(video_mod, "probe_duration_seconds", lambda _p: 10.0)
+    monkeypatch.setattr(video_mod, "probe_media_info", lambda _p: MediaInfo(10.0, None, None, None))
 
 
 def test_target_size_computes_bitrate(ffmpeg_calls, fixed_duration, tmp_path):
-    _convert(tmp_path, "mp4", {"target_size_mb": 8})
+    _convert(tmp_path, "mp4", {"target_size_bytes": 8_000_000})
     (cmd,) = ffmpeg_calls
-    assert cmd[cmd.index("-b:v") + 1] == "6247342"
-    assert cmd[cmd.index("-maxrate") + 1] == "6247342"
-    assert cmd[cmd.index("-bufsize") + 1] == "12494684"
+    assert cmd[cmd.index("-b:v") + 1] == "5952000"
+    assert cmd[cmd.index("-maxrate") + 1] == "5952000"
+    assert cmd[cmd.index("-bufsize") + 1] == "11904000"
     assert cmd[cmd.index("-b:a") + 1] == "128k"
 
 
 def test_target_size_webm_uses_opus_128k(ffmpeg_calls, fixed_duration, tmp_path):
-    _convert(tmp_path, "webm", {"target_size_mb": 8})
+    _convert(tmp_path, "webm", {"target_size_bytes": 8_000_000})
     (cmd,) = ffmpeg_calls
     assert cmd[cmd.index("-c:a") + 1] == "libopus"
     assert cmd[cmd.index("-b:a") + 1] == "128k"
@@ -149,9 +151,11 @@ def test_target_size_webm_uses_opus_128k(ffmpeg_calls, fixed_duration, tmp_path)
 
 
 def test_target_size_too_small_raises(ffmpeg_calls, tmp_path, monkeypatch):
-    monkeypatch.setattr(video_mod, "probe_duration_seconds", lambda _p: 36000.0)
+    monkeypatch.setattr(
+        video_mod, "probe_media_info", lambda _p: MediaInfo(36000.0, None, None, None)
+    )
     with pytest.raises(RuntimeError):
-        _convert(tmp_path, "mp4", {"target_size_mb": 8})
+        _convert(tmp_path, "mp4", {"target_size_bytes": 8_000_000})
     assert ffmpeg_calls == []
 
 

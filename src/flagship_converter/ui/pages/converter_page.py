@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import threading
+from collections import deque
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThreadPool, QUrl
+from PySide6.QtCore import Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -19,7 +20,8 @@ from PySide6.QtWidgets import (
 
 from flagship_converter.core.engine import ConversionEngine
 from flagship_converter.core.expand import expand_input_paths
-from flagship_converter.core.models import ConversionPlan, JobStatus
+from flagship_converter.core.fit import fit_supported
+from flagship_converter.core.models import ConversionJob, ConversionPlan, JobStatus
 from flagship_converter.i18n import t
 from flagship_converter.ui import theme
 from flagship_converter.ui.encoder_registry import EncoderRegistry
@@ -27,6 +29,7 @@ from flagship_converter.ui.presets import PresetStore
 from flagship_converter.ui.settings import AppSettings
 from flagship_converter.ui.widgets.command_bar import CommandBar
 from flagship_converter.ui.widgets.file_row import FileRow
+from flagship_converter.ui.widgets.size_input import INVALID_SIZE_MESSAGE
 from flagship_converter.ui.widgets.task_queue import TaskQueue
 from flagship_converter.ui.workers import PlanRunner
 
@@ -50,6 +53,8 @@ class ConverterPage(QWidget):
         self._cancel_event: threading.Event | None = None
         self._active_runner: PlanRunner | None = None
         self._job_row_map: dict[str, str] = {}
+        self._jobs: dict[str, ConversionJob] = {}
+        self._pending_fits: deque[tuple[list[str], int]] = deque()
         self._progress_by_job: dict[str, int] = {}
         self._build_ui()
         self._queue.default_video_codec = settings.default_video_codec
@@ -208,28 +213,60 @@ class ConverterPage(QWidget):
             self._open_folder_btn.setVisible(False)
 
 
-    def _start_conversion(self) -> None:
+    def start_fit(self, paths: list[str], limit_bytes: int) -> None:
+        self._pending_fits.append((list(paths), limit_bytes))
+        self._start_next_fit()
+
+    def _start_next_fit(self) -> None:
+        while self._pending_fits and not self._converting:
+            paths, limit = self._pending_fits.popleft()
+            expanded = expand_input_paths(paths, self._engine.supported_input_extensions())
+            files = [item for item in expanded if fit_supported(item.path)]
+            if not files:
+                self._footer_label.setText(t("Нет файлов, которые можно сжать до размера"))
+                continue
+            self._queue.add_files(files)
+            rows = self._queue.rows_for_paths([item.path for item in files])
+            for row in rows:
+                row.set_auto_fit(limit)
+            self._start_conversion(rows)
+
+    def _start_conversion(self, rows: list[FileRow] | None = None) -> None:
         if self._converting:
             return
         plan = ConversionPlan()
         self._job_row_map.clear()
+        self._jobs.clear()
         self._progress_by_job.clear()
-        reserved: set[Path] = set()
-        for row in self._queue.rows():
+        selected = self._queue.rows() if rows is None else rows
+        reserved = (
+            {row.file_path for row in self._queue.rows()}
+            if any(row.target_size_bytes for row in selected) else set()
+        )
+        for row in selected:
             if not row.is_convertible() or row.status == JobStatus.DONE:
                 continue
-            job = self._engine.build_job(
-                file_path=row.file_path,
-                output_dir=self._output_dir_for(row),
-                target_ext=row.target_ext,
-                overwrite=self._settings.overwrite,
-                params=row.job_params,
-                reserved_outputs=reserved,
-            )
+            if row.size_input_invalid:
+                row.set_error(t(INVALID_SIZE_MESSAGE))
+                continue
+            try:
+                job = self._engine.build_job(
+                    file_path=row.file_path,
+                    output_dir=self._output_dir_for(row),
+                    target_ext=row.target_ext,
+                    overwrite=self._settings.overwrite,
+                    params=row.job_params,
+                    reserved_outputs=reserved,
+                )
+            except OSError as error:
+                row.set_error(str(error))
+                continue
             if job:
                 plan.jobs.append(job)
+                self._jobs[job.id] = job
                 self._job_row_map[job.id] = row.card_id
                 self._progress_by_job[job.id] = 0
+                row.set_fit_report(None)
                 row.set_output_path(job.output_path)
                 row.set_status(JobStatus.PENDING)
                 row.set_progress(0)
@@ -286,6 +323,8 @@ class ConverterPage(QWidget):
         if row := self._row_for(job_id):
             row.set_progress(100)
             row.set_status(JobStatus.DONE)
+            if job := self._jobs.get(job_id):
+                row.set_fit_report(job.fit_report)
             if row.output_path:
                 row.set_output_path(row.output_path)
         self._update_overall()
@@ -325,6 +364,8 @@ class ConverterPage(QWidget):
             self._overall.setValue(100)
             self._percent_label.setText("100%")
             self._open_folder_btn.setVisible(done > 0)
+        if self._pending_fits:
+            QTimer.singleShot(0, self._start_next_fit)
 
     def _update_overall(self) -> None:
         if not self._progress_by_job:

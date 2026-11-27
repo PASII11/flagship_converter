@@ -85,6 +85,12 @@ _TRANSLATIONS: dict[str, str] = {
     "Оригинал": "Original",
     "Размер": "Size",
     "Не ограничен": "Unlimited",
+    "Б": "B",
+    "КБ": "KB",
+    "МБ": "MB",
+    "ГБ": "GB",
+    "Не удалось уложиться в заданный размер": "Couldn't fit the file into the chosen size",
+    "Меньше {size} для этого файла не получится": "Can't go below {size} for this file",
     "{n} МБ": "{n} MB",
     "Свой…": "Custom…",
     " МБ": " MB",
@@ -122,6 +128,33 @@ _TRANSLATIONS: dict[str, str] = {
     "Ошибка при сохранении {name}: {error}": "Error while saving {name}: {error}",
     "Не удалось открыть stderr процесса FFmpeg": "Failed to open FFmpeg process stderr",
     "Не удалось определить длительность видео": "Failed to detect video duration",
+    "Не удалось определить длительность файла": "Failed to detect file duration",
+    "{n} кбит/с": "{n} kbps",
+    "{n} Гц": "{n} Hz",
+    "моно": "mono",
+    "{p}% от исходного размера": "{p}% of original dimensions",
+    "без потерь": "lossless",
+    "картинки {dpi} dpi": "images at {dpi} dpi",
+    "картинки до {px} px": "images up to {px} px",
+    "напр. 500 КБ": "e.g. 500 KB",
+    "до {size}": "up to {size}",
+    "Укажите размер, например 500 КБ или 2,5 МБ": "Enter a size, e.g. 500 KB or 2.5 MB",
+    "Уже помещается — будет скопирован как есть": "Already fits and will be copied as is",
+    "Скопирован как есть": "Copied as is",
+    "Готово · {size}": "Done · {size}",
+    "В M4A при том же размере звук будет заметно чище": (
+        "M4A would sound noticeably cleaner at the same size"
+    ),
+    "В WebP при том же размере картинка будет заметно лучше": (
+        "WebP would look noticeably better at the same size"
+    ),
+    "Переключить": "Switch",
+    "Нет файлов, которые можно сжать до размера": "No files that can be compressed to a size",
+    "Сжать до": "Compress to",
+    "Размер, например 10 МБ или 500 КБ": "Size, e.g. 10 MB or 500 KB",
+    "Не удалось подтвердить получение запроса на сжатие. Проверьте очередь.": (
+        "Could not confirm receipt of the compression request. Check the queue."
+    ),
     "Целевой размер слишком мал для этой длительности": (
         "Target size is too small for this duration"
     ),

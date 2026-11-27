@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QThreadPool, Signal, Slot
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -14,12 +14,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from flagship_converter.core.converters.media import MediaInfo
 from flagship_converter.core.expand import ExpandedFile
 from flagship_converter.core.models import JobStatus
 from flagship_converter.i18n import t
 from flagship_converter.ui import theme
 from flagship_converter.ui.presets import Preset
 from flagship_converter.ui.widgets.file_row import FileRow
+from flagship_converter.ui.workers import MediaInfoProbe
 
 
 class TaskQueue(QWidget):
@@ -114,6 +116,7 @@ class TaskQueue(QWidget):
             )
             row.set_presets(self._presets)
             row.remove_requested.connect(self._on_remove)
+            row.media_info_needed.connect(self._probe_media_info)
             row.format_changed.connect(
                 lambda _c: self.files_changed.emit(len(self._rows))
             )
@@ -137,8 +140,25 @@ class TaskQueue(QWidget):
     def rows(self) -> list[FileRow]:
         return list(self._rows.values())
 
+    def rows_for_paths(self, paths: list[Path]) -> list[FileRow]:
+        by_path = {row.file_path: row for row in self._rows.values()}
+        resolved = dict.fromkeys(path.resolve() for path in paths)
+        return [by_path[path] for path in resolved if path in by_path]
+
     def get_row(self, card_id: str) -> FileRow | None:
         return self._rows.get(card_id)
+
+    @Slot(str)
+    def _probe_media_info(self, card_id: str) -> None:
+        if row := self.get_row(card_id):
+            probe = MediaInfoProbe(card_id, row.file_path)
+            probe.signals.done.connect(self._on_media_info, Qt.ConnectionType.QueuedConnection)
+            QThreadPool.globalInstance().start(probe)
+
+    @Slot(str, object)
+    def _on_media_info(self, card_id: str, info: MediaInfo | None) -> None:
+        if row := self.get_row(card_id):
+            row.set_media_info(info)
 
     def bulk_set_format(self, category: str, ext: str) -> int:
         changed = 0

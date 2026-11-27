@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
 
+from flagship_converter.core.fit import FitReport
+
 
 class JobStatus(Enum):
     PENDING = auto()
@@ -28,6 +30,7 @@ class ConversionJob:
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     status: JobStatus = JobStatus.PENDING
     error: str | None = None
+    fit_report: FitReport | None = None
 
 
 @dataclass

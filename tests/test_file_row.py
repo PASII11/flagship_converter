@@ -256,7 +256,7 @@ def test_no_rel_subdir_keeps_meta_format(app, tmp_path):
     f.write_bytes(b"x")
     row = FileRow(f)
     assert row.rel_subdir is None
-    assert row._meta.text() == "Изображение · 1 B"
+    assert row._meta.text() == "Изображение · 1 Б"
 
 
 def test_retranslate_keeps_rel_prefix(app, tmp_path):
@@ -307,32 +307,50 @@ def test_avif_in_image_output_formats():
     assert "avif" in OUTPUT_FORMATS["image"]
 
 
-def test_size_combo_visible_only_for_video_targets(app, tmp_path):
+def test_size_combo_visible_for_video_and_audio_but_not_gif(app, tmp_path):
     row = _video_row(tmp_path)
     row._format_box.setCurrentText("mp4")
     assert row._size_box.isVisibleTo(row)
-    assert not row._size_spin.isVisibleTo(row)
+    assert not row._size_edit.isVisibleTo(row)
     row._format_box.setCurrentText("gif")
     assert not row._size_box.isVisibleTo(row)
     row._format_box.setCurrentText("mp3")
-    assert not row._size_box.isVisibleTo(row)
+    assert row._size_box.isVisibleTo(row)
 
 
 def test_size_preset_hides_manual_bitrate(app, tmp_path):
     row = _video_row(tmp_path)
     assert row._vbitrate.isVisibleTo(row)
-    assert row.job_params["target_size_mb"] == 0
-    row._size_box.setCurrentIndex(row._size_box.findData(8))
+    assert row.job_params["target_size_bytes"] == 0
+    row._size_box.setCurrentIndex(row._size_box.findData(8_000_000))
     assert not row._vbitrate.isVisibleTo(row)
-    assert row.job_params["target_size_mb"] == 8
+    assert row.job_params["target_size_bytes"] == 8_000_000
 
 
-def test_custom_size_uses_spinbox(app, tmp_path):
+def test_explicit_default_format_stays_pinned_when_size_changes(app, tmp_path):
+    file = tmp_path / "scan.png"
+    file.write_bytes(b"img")
+    row = FileRow(file)
+    assert row.target_ext == "webp"
+    row._format_box.activated.emit(row._format_box.currentIndex())
+    row.set_target_size(10_000_000)
+    assert row.target_ext == "webp"
+    row._format_box.setCurrentIndex(row._format_box.findData("auto"))
+    assert row.target_ext == "png"
+    row.set_target_size(0)
+    assert row.target_ext == "webp"
+
+
+def test_custom_size_accepts_kb_and_decimals(app, tmp_path):
     row = _video_row(tmp_path)
     row._size_box.setCurrentIndex(row._size_box.findData(-1))
-    assert row._size_spin.isVisibleTo(row)
-    row._size_spin.setValue(123)
-    assert row.job_params["target_size_mb"] == 123
+    assert row._size_edit.isVisibleTo(row)
+    row._size_edit.setText("250 КБ")
+    assert row.job_params["target_size_bytes"] == 250_000
+    row._size_edit.setText("2,5")
+    assert row.job_params["target_size_bytes"] == 2_500_000
+    row._size_edit.setText("abc")
+    assert row.size_input_invalid
 
 
 def _finish_animation(row: FileRow) -> None:

@@ -6,6 +6,7 @@ from PySide6.QtCore import QCoreApplication, QSettings
 from PySide6.QtWidgets import QApplication
 
 from flagship_converter.core.engine import ConversionEngine
+from flagship_converter.core.models import JobStatus
 from flagship_converter.ui.pages.converter_page import ConverterPage
 from flagship_converter.ui.presets import Preset, PresetStore
 from flagship_converter.ui.settings import AppSettings
@@ -42,6 +43,36 @@ def test_add_files_updates_counter(page, tmp_path):
     page.add_files(_files(tmp_path))
     assert page._queue.count() == 2
     assert page._command_bar._convert_btn.text() == "Конвертировать 2"
+
+
+def test_fit_batch_waits_and_changes_only_requested_rows(page, tmp_path, monkeypatch):
+    normal = tmp_path / "other.jpg"
+    source = tmp_path / "source.pdf"
+    normal.write_bytes(b"image")
+    source.write_bytes(b"pdf")
+    page.add_files([str(normal)])
+    requested = []
+    monkeypatch.setattr(page, "_start_conversion", lambda rows: requested.extend(rows))
+    page._set_converting(True)
+    page.start_fit([str(source)], 10_000_000)
+    assert page._queue.count() == 1
+    page._on_all_done()
+    QCoreApplication.processEvents()
+    assert [row.file_path for row in requested] == [source.resolve()]
+    assert requested[0].target_size_bytes == 10_000_000
+    assert page._queue.rows()[0].target_size_bytes == 0
+
+
+def test_invalid_size_blocks_conversion(page, tmp_path):
+    source = tmp_path / "source.pdf"
+    source.write_bytes(b"pdf")
+    page.add_files([str(source)])
+    row = page._queue.rows()[0]
+    row._size_box.setCurrentIndex(row._size_box.findData(-1))
+    row._size_edit.setText("abc")
+    page._start_conversion()
+    assert row.status == JobStatus.FAILED
+    assert page._jobs == {}
 
 
 def test_apply_preset_by_id_applies_to_rows(page, tmp_path):

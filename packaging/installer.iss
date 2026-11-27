@@ -35,6 +35,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [CustomMessages]
 english.ConvertWithFlagship=Convert with Flagship
 russian.ConvertWithFlagship=Конвертировать в Flagship Converter
+english.FitWithFlagship=Compress to
+russian.FitWithFlagship=Сжать до
+english.FitSizeMB=%1 MB
+russian.FitSizeMB=%1 МБ
+english.FitCustomSize=Other size...
+russian.FitCustomSize=Другой размер...
 
 [Registry]
 #include "registry_extensions.iss"

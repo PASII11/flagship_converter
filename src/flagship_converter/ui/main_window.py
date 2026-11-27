@@ -1,13 +1,15 @@
 """Главное окно: топ-бар с навигацией и стек страниц."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
@@ -15,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from flagship_converter.core.engine import ConversionEngine
+from flagship_converter.core.fit import FIT_ASK, parse_size_text
 from flagship_converter.core.update_checker import RELEASES_PAGE_URL, UpdateChecker
 from flagship_converter.i18n import set_language, t
 from flagship_converter.ui import theme
@@ -25,8 +28,10 @@ from flagship_converter.ui.pages.settings_page import SettingsPage
 from flagship_converter.ui.presets import PresetStore
 from flagship_converter.ui.settings import AppSettings
 from flagship_converter.ui.widgets.drop_overlay import DropOverlay
+from flagship_converter.ui.widgets.size_input import INVALID_SIZE_MESSAGE
 
 _NAV_TITLES = ("Конвертер", "Пресеты", "Настройки")
+FIT_BATCH_DELAY_MS = 400
 _THEME_CYCLE = {"system": "light", "light": "dark", "dark": "system"}
 _THEME_TITLES = {
     "system": "Тема: Системная",
@@ -57,6 +62,12 @@ class MainWindow(QMainWindow):
         theme.set_theme_mode(self._settings.theme_mode)
 
         self._build_ui()
+        self._fit_batch: dict[int, list[str]] = {}
+        self._fit_batch_timer = QTimer(self)
+        self._fit_batch_timer.setSingleShot(True)
+        self._fit_batch_timer.setInterval(FIT_BATCH_DELAY_MS)
+        self._fit_batch_timer.timeout.connect(self._flush_fit_batch)
+        self._asking_fit_size = False
         self._overlay = DropOverlay(self)
         self._settings.changed.connect(self._on_settings_changed)
         self._connect_system_theme_listener()
@@ -238,6 +249,46 @@ class MainWindow(QMainWindow):
         if paths and not self._converter.is_converting:
             self._converter.add_files(paths)
             self._go(0)
+        self._bring_to_front()
+
+    def fit_files_from_cli(self, paths: list[str], fit_size: int) -> None:
+        if not paths:
+            return
+        self._go(0)
+        self._bring_to_front()
+        self._fit_batch.setdefault(fit_size, []).extend(paths)
+        self._fit_batch_timer.start()
+
+    def _flush_fit_batch(self) -> None:
+        if self._asking_fit_size:
+            return
+        pending, self._fit_batch = self._fit_batch, {}
+        for size, paths in pending.items():
+            limit = self._ask_fit_size(paths) if size == FIT_ASK else size
+            if limit is not None:
+                self._converter.start_fit(list(dict.fromkeys(paths)), limit)
+        if self._fit_batch:
+            self._fit_batch_timer.start()
+
+    def _ask_fit_size(self, paths: list[str]) -> int | None:
+        self._asking_fit_size = True
+        try:
+            while True:
+                title = t("Сжать до")
+                text, accepted = QInputDialog.getText(
+                    self, title, t("Размер, например 10 МБ или 500 КБ")
+                )
+                if not accepted:
+                    self._fit_batch.pop(FIT_ASK, None)
+                    return None
+                if (limit := parse_size_text(text)) is not None:
+                    paths.extend(self._fit_batch.pop(FIT_ASK, []))
+                    return limit
+                QMessageBox.warning(self, title, t(INVALID_SIZE_MESSAGE))
+        finally:
+            self._asking_fit_size = False
+
+    def _bring_to_front(self) -> None:
         if self.isMinimized():
             self.showNormal()
         else:

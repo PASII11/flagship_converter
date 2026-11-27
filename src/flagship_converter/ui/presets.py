@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QStandardPaths, Signal
 
+from flagship_converter.core.fit import AUTO_FORMAT, KB, MAX_LIMIT_BYTES
 from flagship_converter.ui.video_codecs import (
     DEFAULT_VIDEO_ACCEL,
     DEFAULT_VIDEO_CODEC,
@@ -29,6 +30,15 @@ class Preset:
     video_bitrate: str = "2.5M"
     video_codec: str = DEFAULT_CODEC
     video_accel: str = DEFAULT_VIDEO_ACCEL
+    target_size_bytes: int = 0
+
+    def __post_init__(self) -> None:
+        size = self.target_size_bytes
+        if type(size) is not int or not KB <= size <= MAX_LIMIT_BYTES:
+            self.target_size_bytes = 0
+            self.formats = {
+                category: ext for category, ext in self.formats.items() if ext != AUTO_FORMAT
+            }
 
 
 BUILTIN_PRESETS: list[Preset] = []
@@ -93,6 +103,7 @@ class PresetStore(QObject):
             video_bitrate=source.video_bitrate,
             video_codec=source.video_codec,
             video_accel=source.video_accel,
+            target_size_bytes=source.target_size_bytes,
         )
         self.add(copy)
         return copy

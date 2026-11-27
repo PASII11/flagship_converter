@@ -1,5 +1,6 @@
 """app.py: приём argv, связь с SingleInstanceGuard, запуск MainWindow."""
-from flagship_converter.app import parse_cli_paths
+from flagship_converter.app import CliRequest, parse_cli, parse_cli_paths
+from flagship_converter.core.fit import FIT_ASK
 
 
 def test_parse_cli_paths_extracts_files(tmp_path):
@@ -25,4 +26,14 @@ def test_parse_cli_paths_handles_empty_argv():
     """parse_cli_paths обработает пустой argv."""
     paths = parse_cli_paths([])
     assert paths == []
+
+
+def test_parse_fit_cli_keeps_path_and_large_limit(tmp_path):
+    path = tmp_path / "звук тест.wav"
+    path.touch()
+    assert parse_cli(["app", "--fit-size=4096000000", str(path)]) == CliRequest(
+        [str(path)], 4_096_000_000
+    )
+    assert parse_cli(["app", "--fit-size=ask", str(path)]).fit_size == FIT_ASK
+    assert parse_cli(["app", "--fit-size=-1", str(path)]).fit_size is None
 

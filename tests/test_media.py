@@ -20,21 +20,21 @@ def test_lossy_formats_use_bitrate():
 def test_compute_size_bitrate_exact():
     from flagship_converter.core.converters.media import compute_size_bitrate
 
-    assert compute_size_bitrate(8, 10.0, 128_000) == 6_247_342
+    assert compute_size_bitrate(8_000_000, 10.0, 128_000) == 5_952_000
 
 
 def test_compute_size_bitrate_too_small():
     from flagship_converter.core.converters.media import compute_size_bitrate
 
     with pytest.raises(RuntimeError):
-        compute_size_bitrate(8, 36000.0, 128_000)
+        compute_size_bitrate(8_000_000, 36000.0, 128_000)
 
 
 def test_compute_size_bitrate_zero_duration():
     from flagship_converter.core.converters.media import compute_size_bitrate
 
     with pytest.raises(RuntimeError):
-        compute_size_bitrate(8, 0.0, 128_000)
+        compute_size_bitrate(8_000_000, 0.0, 128_000)
 
 
 SAMPLE_FFMPEG_STDERR = (

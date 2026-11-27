@@ -9,6 +9,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
 
 from flagship_converter.core.converters.base import safe_output_path
+from flagship_converter.core.converters.image_fit import IMAGE_FORMATS, fit_image
+from flagship_converter.core.fit import FitReport, target_size_bytes
 from flagship_converter.i18n import t
 
 register_heif_opener()
@@ -17,7 +19,7 @@ SUPPORTED_INPUT = {
     ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif", ".gif",
     ".heic", ".heif", ".avif",
 }
-SUPPORTED_OUTPUT = {"png", "jpg", "jpeg", "webp", "bmp", "tiff", "avif"}
+SUPPORTED_OUTPUT = set(IMAGE_FORMATS)
 
 
 class ImageConverter:
@@ -47,11 +49,12 @@ class ImageConverter:
         params: dict[str, object],
         cancel_cb: Callable[[], bool],
         progress_cb: Callable[[int], None] | None = None,
-    ) -> None:
+    ) -> FitReport | None:
         if cancel_cb():
-            return
+            return None
 
         target_ext = output_path.suffix.lower().lstrip(".")
+        limit = target_size_bytes(params)
 
         q_obj = params.get("quality")
         if isinstance(q_obj, int):
@@ -67,6 +70,11 @@ class ImageConverter:
             img: Image.Image = Image.open(input_path)
             with img:
                 img = ImageOps.exif_transpose(img)
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                if limit:
+                    data, report = fit_image(img, target_ext, limit, cancel_cb)
+                    output_path.write_bytes(data)
+                    return report
                 save_kwargs: dict[str, int | bool] = {}
 
                 if target_ext in ("jpg", "jpeg"):
@@ -89,22 +97,12 @@ class ImageConverter:
                     quality = max(1, min(quality, 95))
                     save_kwargs = {"quality": quality}
 
-                output_path.parent.mkdir(parents=True, exist_ok=True)
-
-                fmt_map = {
-                    "jpg": "JPEG",
-                    "jpeg": "JPEG",
-                    "png": "PNG",
-                    "webp": "WEBP",
-                    "bmp": "BMP",
-                    "tiff": "TIFF",
-                    "avif": "AVIF",
-                }
-                pil_format = fmt_map.get(target_ext, target_ext.upper())
+                pil_format = IMAGE_FORMATS.get(target_ext, target_ext.upper())
                 img.save(str(output_path), format=pil_format, **save_kwargs)
 
                 if progress_cb:
                     progress_cb(100)
+                return None
 
         except UnidentifiedImageError as e:
             raise RuntimeError(

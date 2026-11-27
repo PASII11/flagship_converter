@@ -39,7 +39,8 @@ os.environ["OMP_NUM_THREADS"] = "1"
 
 import huggingface_hub.file_download as _hf_fd  # noqa: E402, I001
 
-from flagship_converter.core.converters.base import safe_output_path  # noqa: E402
+from flagship_converter.core.converters.base import ConversionCancelled, safe_output_path  # noqa: E402
+from flagship_converter.core.converters.docx_fit import fit_docx  # noqa: E402
 from flagship_converter.core.converters.media import get_binary_path, get_wkhtmltopdf_path  # noqa: E402
 from flagship_converter.core.converters.pdf_docx import (  # noqa: E402
     PDF_DOCX_MODE_EXACT,
@@ -47,6 +48,8 @@ from flagship_converter.core.converters.pdf_docx import (  # noqa: E402
     convert_pdf_to_docx,
     sanitize_for_xml,
 )
+from flagship_converter.core.converters.pdf_fit import fit_pdf  # noqa: E402
+from flagship_converter.core.fit import FitReport, target_size_bytes  # noqa: E402
 from flagship_converter.core.ocr_models import (  # noqa: E402
     DEFAULT_OCR_LANGUAGE,
     OCR_LANGUAGES,
@@ -455,6 +458,36 @@ class DocConverter:
         return safe_output_path(base, overwrite)
 
     def convert(
+        self,
+        input_path: Path,
+        output_path: Path,
+        params: dict[str, object],
+        cancel_cb: Callable[[], bool],
+        progress_cb: Callable[[int], None] | None = None,
+    ) -> FitReport | None:
+        limit = target_size_bytes(params)
+        suffix = output_path.suffix.lower()
+        compressor = {".pdf": fit_pdf, ".docx": fit_docx}.get(suffix)
+        if not limit or compressor is None:
+            self._convert_unlimited(input_path, output_path, params, cancel_cb, progress_cb)
+            return None
+        if input_path.suffix.lower() == suffix:
+            return compressor(input_path, output_path, limit, cancel_cb, progress_cb)
+
+        intermediate = output_path.with_suffix(f".prefit{suffix}")
+        try:
+            self._convert_unlimited(input_path, intermediate, params, cancel_cb)
+            if cancel_cb():
+                raise ConversionCancelled()
+            if 0 < intermediate.stat().st_size <= limit:
+                size = intermediate.stat().st_size
+                intermediate.replace(output_path)
+                return FitReport(size)
+            return compressor(intermediate, output_path, limit, cancel_cb, progress_cb)
+        finally:
+            intermediate.unlink(missing_ok=True)
+
+    def _convert_unlimited(
         self,
         input_path: Path,
         output_path: Path,

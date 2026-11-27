@@ -3,16 +3,27 @@ from __future__ import annotations
 
 import concurrent.futures
 import os
+import shutil
 from collections import defaultdict
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from pathlib import Path
 
 from flagship_converter.core.converters.audio import AudioConverter
-from flagship_converter.core.converters.base import ConversionCancelled, Converter
+from flagship_converter.core.converters.base import ConversionCancelled, Converter, safe_output_path
 from flagship_converter.core.converters.document import DocConverter
 from flagship_converter.core.converters.image import ImageConverter
 from flagship_converter.core.converters.video import VideoConverter
 from flagship_converter.core.expand import expand_input_paths
+from flagship_converter.core.fit import (
+    AUTO_FORMAT,
+    FitError,
+    FitReport,
+    fit_supported,
+    fits_as_is,
+    resolve_auto_target,
+    target_size_bytes,
+)
 from flagship_converter.core.models import ConversionJob, ConversionPlan, JobStatus
 from flagship_converter.i18n import t
 
@@ -56,11 +67,20 @@ class ConversionEngine:
     ) -> ConversionJob | None:
         """Построить задачу для одного файла. Возвращает None если формат не поддерживается."""
         normalized_target = target_ext.lower().lstrip(".")
+        limit = target_size_bytes(params)
+        if limit and not fit_supported(file_path, normalized_target):
+            return None
+        if normalized_target == AUTO_FORMAT:
+            if not limit:
+                return None
+            normalized_target = resolve_auto_target(file_path, limit)
         for converter in self._converters:
             if converter.can_handle(file_path) and normalized_target in converter.supported_outputs:
                 output_path = converter.build_output_path(
                     file_path, output_dir, normalized_target, overwrite
                 )
+                if limit and output_path.resolve() == file_path.resolve():
+                    output_path = safe_output_path(output_path, overwrite=False)
                 output_path = self._reserve_output_path(
                     output_path,
                     overwrite,
@@ -90,10 +110,10 @@ class ConversionEngine:
         stem = candidate.stem
         suffix = candidate.suffix
         counter = 1
-        while candidate in reserved_outputs or (not overwrite and candidate.exists()):
+        while candidate.resolve() in reserved_outputs or (not overwrite and candidate.exists()):
             candidate = parent / f"{stem}_{counter}{suffix}"
             counter += 1
-        reserved_outputs.add(candidate)
+        reserved_outputs.add(candidate.resolve())
         return candidate
 
     def _temp_output_path(self, output_path: Path, job_id: str) -> Path:
@@ -116,10 +136,11 @@ class ConversionEngine:
         audio_bitrate: str,
         video_bitrate: str,
         video_codec: str,
+        limit_bytes: int = 0,
     ) -> ConversionPlan:
         plan = ConversionPlan()
         files = self.collect_files(paths)
-        reserved_outputs: set[Path] = set()
+        reserved_outputs = {path.resolve() for path in files} if limit_bytes else set()
         params: dict[str, object] = {
             "quality": quality,
             "lossless_webp": lossless_webp,
@@ -128,7 +149,7 @@ class ConversionEngine:
             "video_codec": video_codec,
             "gif_fps": 15,
             "gif_width": 480,
-            "target_size_mb": 0,
+            "target_size_bytes": limit_bytes,
         }
         for file_path in files:
             job = self.build_job(
@@ -167,12 +188,14 @@ class ConversionEngine:
                 continue
             jobs_by_converter[job.converter].append(job)
 
-        def _process_job(job: ConversionJob, converter: object) -> None:
+        def _process_job(job: ConversionJob, converter: Converter) -> None:
             if cancel_cb():
                 mark_cancelled(job)
                 return
 
             job.status = JobStatus.RUNNING
+            job.fit_report = None
+            job.error = None
             on_job_started(job.id)
             temp_path = self._temp_output_path(job.output_path, job.id)
             self._cleanup_partial(temp_path)
@@ -182,24 +205,33 @@ class ConversionEngine:
                     on_job_progress(job.id, max(0, min(percent, 100)))
 
             try:
-                converter.convert(
-                    job.input_path,
-                    temp_path,
-                    job.params,
-                    cancel_cb,
-                    progress_hook
-                )
+                limit = target_size_bytes(job.params)
+                copied = limit > 0 and fits_as_is(job.input_path, job.target_ext, limit)
+                report = None
+                if copied:
+                    shutil.copyfile(job.input_path, temp_path)
+                else:
+                    report = converter.convert(
+                        job.input_path, temp_path, job.params, cancel_cb, progress_hook
+                    )
                 if cancel_cb():
                     raise ConversionCancelled()
-                if not temp_path.exists() or temp_path.stat().st_size == 0:
+                size = temp_path.stat().st_size if temp_path.exists() else 0
+                if not size:
                     raise RuntimeError(
                         f"Output file was not created or is empty: {job.output_path.name}"
                     )
+                if limit and size > limit:
+                    raise FitError()
                 if not job.overwrite and job.output_path.exists():
                     raise RuntimeError(
                         f"Output file already exists: {job.output_path.name}"
                     )
                 temp_path.replace(job.output_path)
+                if limit:
+                    job.fit_report = (
+                        replace(report, final_bytes=size) if report else FitReport(size, copied)
+                    )
                 progress_hook(100)
                 job.status = JobStatus.DONE
                 on_job_finished(job.id)

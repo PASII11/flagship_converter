@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from flagship_converter.core.fit import FitReport
 
 
 class ConversionCancelled(RuntimeError):
@@ -32,7 +35,7 @@ class Converter(Protocol):
         params: dict[str, object],
         cancel_cb: Callable[[], bool],
         progress_cb: Callable[[int], None] | None = None,
-    ) -> None: ...
+    ) -> FitReport | None: ...
 
 
 def safe_output_path(base: Path, overwrite: bool) -> Path:

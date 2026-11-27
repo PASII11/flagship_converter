@@ -1,10 +1,11 @@
 """MainWindow: навигация, страницы, тема."""
 import pytest
 from PySide6.QtCore import QCoreApplication, QSettings
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QInputDialog
 
 from flagship_converter.core import update_checker as uc
 from flagship_converter.core.engine import ConversionEngine
+from flagship_converter.core.fit import FIT_ASK
 from flagship_converter.ui import theme
 from flagship_converter.ui.main_window import MainWindow
 from flagship_converter.ui.presets import PresetStore
@@ -37,6 +38,24 @@ def test_three_pages_and_nav(window):
     assert window._stack.currentIndex() == 2
     window._nav_buttons[0].click()
     assert window._stack.currentIndex() == 0
+
+
+def test_custom_size_cli_asks_once_for_combined_batch(window, monkeypatch):
+    calls = []
+    prompts = []
+
+    def get_text(*_args):
+        prompts.append(True)
+        return "500 КБ", True
+
+    monkeypatch.setattr(QInputDialog, "getText", get_text)
+    monkeypatch.setattr(window._converter, "start_fit", lambda *args: calls.append(args))
+    window.fit_files_from_cli(["a.wav"], FIT_ASK)
+    window.fit_files_from_cli(["b.pdf", "a.wav"], FIT_ASK)
+    window._fit_batch_timer.stop()
+    window._flush_fit_batch()
+    assert prompts == [True]
+    assert calls == [(["a.wav", "b.pdf"], 500_000)]
 
 
 def test_no_status_bar(window):

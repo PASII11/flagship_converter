@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, Signal
 
+from flagship_converter.core.converters.media import probe_media_info
 from flagship_converter.core.engine import ConversionEngine
 from flagship_converter.core.models import ConversionPlan
 
@@ -17,6 +19,25 @@ class WorkerSignals(QObject):
     job_failed = Signal(str, str)
     job_cancelled = Signal(str)
     all_done = Signal()
+
+
+class MediaProbeSignals(QObject):
+    done = Signal(str, object)
+
+
+class MediaInfoProbe(QRunnable):
+    def __init__(self, card_id: str, path: Path) -> None:
+        super().__init__()
+        self.card_id = card_id
+        self.path = path
+        self.signals = MediaProbeSignals()
+
+    def run(self) -> None:
+        try:
+            info = probe_media_info(self.path)
+        except Exception:
+            info = None
+        self.signals.done.emit(self.card_id, info)
 
 
 class PlanRunner(QRunnable):

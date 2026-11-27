@@ -37,6 +37,21 @@ def test_editor_saves_only_configured_types(app, tmp_path, encoders):
     assert preset.formats == {"image": "webp"}
 
 
+def test_editor_persists_custom_size_and_auto(app, tmp_path, encoders):
+    path = tmp_path / "p.json"
+    store = PresetStore(path)
+    page = PresetsPage(store, encoders)
+    page._start_new()
+    assert page._fmt_box.findData("auto") == -1
+    page._size_box.setCurrentIndex(page._size_box.findData(-1))
+    page._size_edit.setText("500 КБ")
+    page._fmt_box.setCurrentIndex(page._fmt_box.findData("auto"))
+    page._save_editor()
+    preset = PresetStore(path).user_presets()[0]
+    assert preset.target_size_bytes == 500_000
+    assert preset.formats == {"image": "auto"}
+
+
 def test_apply_signal(app, tmp_path, encoders):
     page = PresetsPage(PresetStore(tmp_path / "p.json"), encoders)
     got: list[str] = []
